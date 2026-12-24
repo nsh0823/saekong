@@ -1,0 +1,217 @@
+// art.js — every picture in the app is drawn here as inline SVG (original artwork).
+// The mascot is 새콩이 (Saekong): a little kidney bean with a sprout.
+
+const INK = '#3B2F3A';
+const BODY =
+  'M92 18C134 14 166 44 160 84C157 100 140 100 140 112C140 124 158 130 156 150' +
+  'C152 176 122 188 94 186C54 184 30 150 30 104C30 56 54 22 92 18Z';
+
+const line = `fill="none" stroke="${INK}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"`;
+
+const EYES = {
+  open:
+    `<g fill="${INK}"><circle cx="76" cy="98" r="6.5"/><circle cx="112" cy="98" r="6.5"/></g>` +
+    `<g fill="#fff"><circle cx="78.2" cy="95.6" r="2.2"/><circle cx="114.2" cy="95.6" r="2.2"/></g>`,
+  closed: `<g ${line}><path d="M69 97q7 7 14 0"/><path d="M105 97q7 7 14 0"/></g>`,
+  smile: `<g ${line}><path d="M69 101q7-9 14 0"/><path d="M105 101q7-9 14 0"/></g>`,
+  squeeze: `<g ${line}><path d="M70 92l12 6-12 6"/><path d="M118 92l-12 6 12 6"/></g>`,
+};
+
+const MOUTH = {
+  smile: `<path d="M86 112q8 9 16 0" ${line}/>`,
+  flat: `<path d="M89 115h10" ${line}/>`,
+  o: `<ellipse cx="94" cy="117" rx="5" ry="6" fill="${INK}"/>`,
+  open: `<path d="M83 111q11 17 22 0z" fill="#8C2F4B" stroke="#8C2F4B" stroke-width="3" stroke-linejoin="round"/>`,
+  cough: `<ellipse cx="94" cy="118" rx="9" ry="8" fill="#8C2F4B"/>`,
+  wavy: `<path d="M84 115q5-6 10 0t10 0" ${line}/>`,
+};
+
+const MOODS = {
+  happy: ['open', 'smile'],
+  inhale: ['closed', 'flat'],
+  exhale: ['closed', 'o'],
+  cough: ['squeeze', 'cough'],
+  cheer: ['smile', 'open'],
+  sleep: ['closed', 'flat'],
+  gargle: ['smile', 'wavy'],
+};
+
+/** The bean, drawn in a 200×200 box, as a group you can place inside any SVG. */
+export function beanInner(mood = 'happy', { hands = false } = {}) {
+  const [eyes, mouth] = MOODS[mood] || MOODS.happy;
+  const puff = mood === 'gargle';
+  return `
+  <g class="bean bean-${mood}">
+    <path d="M93 20C93 12 95 7 99 3" fill="none" stroke="#4DB88E" stroke-width="5" stroke-linecap="round"/>
+    <path d="M99 4C109-7 123-3 125 5C115 11 105 11 99 4Z" fill="#6ED3A9"/>
+    <path d="M98 5C91-7 77-7 73-1C81 9 91 11 98 5Z" fill="#8FE0BD"/>
+    <ellipse cx="74" cy="187" rx="13" ry="8" fill="#F26A85"/>
+    <ellipse cx="116" cy="187" rx="13" ry="8" fill="#F26A85"/>
+    <path d="${BODY}" fill="#FF9BAC"/>
+    <ellipse cx="66" cy="56" rx="15" ry="9" fill="#fff" opacity=".38" transform="rotate(-32 66 56)"/>
+    <ellipse cx="${puff ? 58 : 60}" cy="115" rx="${puff ? 13 : 9}" ry="${puff ? 10 : 6}" fill="#FF6F8E" opacity=".5"/>
+    <ellipse cx="${puff ? 128 : 127}" cy="115" rx="${puff ? 12 : 9}" ry="${puff ? 10 : 6}" fill="#FF6F8E" opacity=".5"/>
+    ${EYES[eyes]}${MOUTH[mouth]}
+    ${hands
+      ? `<g fill="#FFD3DA" stroke="#F26A85" stroke-width="2.5">
+           <ellipse cx="72" cy="152" rx="13" ry="9" transform="rotate(-12 72 152)"/>
+           <ellipse cx="116" cy="152" rx="13" ry="9" transform="rotate(12 116 152)"/>
+         </g>`
+      : ''}
+  </g>`;
+}
+
+/** The bean as a standalone picture. */
+export function bean(mood = 'happy', opts = {}) {
+  return `<svg class="bean-svg ${opts.cls || ''}" viewBox="10 -16 170 216" aria-hidden="true">${beanInner(mood, opts)}</svg>`;
+}
+
+/* ───────── exercise stages (animated through CSS classes in app.css) ───────── */
+
+const airDots = (dir, pts) =>
+  `<g class="air air-${dir}">` +
+  pts
+    .map(
+      ([dx, dy], i) =>
+        `<circle cx="160" cy="${dir === 'in' ? 160 : 176}" r="7" style="--dx:${dx}px;--dy:${dy}px;animation-delay:${i * 0.4}s"/>`
+    )
+    .join('') +
+  `</g>`;
+
+/** Deep breathing + coughing. phase: ready | in | out | precough | cough */
+export function breathStage(phase) {
+  const mood = { ready: 'happy', in: 'inhale', out: 'exhale', precough: 'happy', cough: 'cough' }[phase] || 'happy';
+  let extra = '';
+  if (phase === 'in') extra = airDots('in', [[-70, -120], [0, -140], [70, -120], [-36, -132]]);
+  if (phase === 'out') extra = airDots('out', [[-80, 90], [0, 112], [80, 90], [40, 104]]);
+  if (phase === 'cough')
+    extra = `
+      <g class="burst">
+        <path d="M250 62l10 18 20-6-8 19 18 11-20 6 2 21-16-13-15 14-1-21-20-5 17-12-9-19 21 5z" fill="#FFC94D"/>
+        <text x="255" y="108" text-anchor="middle" font-size="17" font-weight="800" fill="${INK}">!</text>
+      </g>`;
+  return `
+  <svg class="stage-svg phase-${phase}" viewBox="0 0 320 300" aria-hidden="true">
+    <circle class="halo" cx="160" cy="158" r="126"/>
+    <g transform="translate(66 50)">${beanInner(mood, { hands: true })}</g>
+    ${extra}
+  </svg>`;
+}
+
+/** Inspirometer. phase: ready | in | out | rest */
+export function spiroStage(phase) {
+  const mood = { ready: 'happy', in: 'inhale', out: 'exhale', rest: 'sleep' }[phase] || 'happy';
+  const inMouth = phase === 'in' || phase === 'ready';
+  const tube = inMouth
+    ? `<path d="M196 243C236 243 226 177 250 177" fill="none" stroke="#9AD0FA" stroke-width="10" stroke-linecap="round"/>
+       <rect x="243" y="169" width="20" height="16" rx="6" fill="#6FB7F5"/>`
+    : `<path d="M196 243C222 243 214 262 236 258" fill="none" stroke="#9AD0FA" stroke-width="10" stroke-linecap="round"/>
+       <rect x="230" y="249" width="20" height="16" rx="6" fill="#6FB7F5" transform="rotate(-10 240 257)"/>`;
+  const balls = ['#6FB7F5', '#FFC94D', '#FF8FA3']
+    .map((c, i) => `<circle class="ball b${i}" cx="${61 + i * 52}" cy="216" r="16" fill="${c}"/>`)
+    .join('');
+  const chambers = [0, 1, 2]
+    .map((i) => `<rect x="${38 + i * 52}" y="78" width="46" height="156" rx="12" fill="#fff" stroke="#BFDFFB" stroke-width="3"/>`)
+    .join('');
+  const zzz =
+    phase === 'rest'
+      ? `<g class="zzz" font-weight="800" fill="#A898F0"><text x="262" y="96" font-size="22">z</text><text x="278" y="76" font-size="28">z</text></g>`
+      : '';
+  const air = phase === 'out' ? `<g class="air air-out puff"><circle cx="258" cy="178" r="6" style="--dx:44px;--dy:-30px"/><circle cx="258" cy="178" r="6" style="--dx:52px;--dy:6px;animation-delay:.5s"/></g>` : '';
+  return `
+  <svg class="stage-svg spiro phase-${phase}" viewBox="0 0 320 300" aria-hidden="true">
+    <circle class="halo" cx="160" cy="158" r="126"/>
+    <rect x="28" y="62" width="170" height="20" rx="10" fill="#6FB7F5"/>
+    ${chambers}${balls}
+    <rect x="28" y="230" width="170" height="26" rx="13" fill="#6FB7F5"/>
+    <g transform="translate(206 112) scale(.56)">${beanInner(mood)}</g>
+    ${tube}${zzz}${air}
+  </svg>`;
+}
+
+/** Mouth rinse timer. phase: ready | hold */
+export function gargleStage(phase, kind) {
+  const liquid = kind === 'nys' ? '#FFC94D' : '#BFE3FF';
+  const bubbles =
+    phase === 'hold'
+      ? `<g class="bubbles" fill="${liquid}">
+           <circle cx="92" cy="150" r="8"/><circle cx="232" cy="140" r="10" style="animation-delay:.5s"/>
+           <circle cx="74" cy="196" r="6" style="animation-delay:.9s"/><circle cx="246" cy="198" r="7" style="animation-delay:.3s"/>
+         </g>`
+      : '';
+  return `
+  <svg class="stage-svg gargle phase-${phase}" viewBox="0 0 320 300" aria-hidden="true">
+    <circle class="halo" cx="160" cy="158" r="126"/>
+    ${bubbles}
+    <g transform="translate(66 50)">${beanInner(phase === 'hold' ? 'gargle' : 'happy')}</g>
+  </svg>`;
+}
+
+/* ───────── small pictures ───────── */
+
+/** Lying back with the bed head raised and knees up. */
+export function bedArt() {
+  return `
+  <svg viewBox="0 0 200 150" aria-hidden="true">
+    <rect x="14" y="112" width="172" height="14" rx="7" fill="#D9B79A"/>
+    <rect x="24" y="124" width="10" height="16" rx="4" fill="#C49B7A"/>
+    <rect x="166" y="124" width="10" height="16" rx="4" fill="#C49B7A"/>
+    <path d="M30 104L74 44" stroke="#BFE3FF" stroke-width="20" stroke-linecap="round"/>
+    <rect x="18" y="96" width="164" height="20" rx="10" fill="#fff" stroke="#E8DCCF" stroke-width="2"/>
+    <g transform="translate(34 2) rotate(38 60 80) scale(.5)">${beanInner('happy')}</g>
+    <path d="M92 100C100 100 112 54 128 54C144 54 150 100 176 100Z" fill="#8FE0BD"/>
+    <path d="M92 100C100 100 112 54 128 54" fill="none" stroke="#5CCBA5" stroke-width="3" stroke-linecap="round"/>
+  </svg>`;
+}
+
+/** Medicine pictures — simple drawings, not the real look of the product. */
+export function medArt(kind) {
+  const wrap = (inner) => `<svg viewBox="0 0 96 96" aria-hidden="true">${inner}</svg>`;
+  switch (kind) {
+    case 'nys': // yellow suspension, kept in the fridge
+      return wrap(`
+        <rect x="36" y="8" width="24" height="14" rx="4" fill="#fff" stroke="#E2C15A" stroke-width="3"/>
+        <path d="M30 34q0-10 10-10h16q10 0 10 10v44q0 10-10 10H40q-10 0-10-10z" fill="#fff" stroke="#E2C15A" stroke-width="3"/>
+        <path d="M32 46h32v32q0 8-8 8H40q-8 0-8-8z" fill="#FFD25E"/>
+        <rect x="38" y="54" width="20" height="14" rx="3" fill="#fff" opacity=".85"/>
+        <g stroke="#6FB7F5" stroke-width="3" stroke-linecap="round"><path d="M78 14v18M70 18.5l16 9M86 18.5l-16 9"/></g>`);
+    case 'hex': // clear liquid in a brown bottle
+      return wrap(`
+        <rect x="36" y="8" width="24" height="14" rx="4" fill="#fff" stroke="#8A5A3B" stroke-width="3"/>
+        <path d="M30 34q0-10 10-10h16q10 0 10 10v44q0 10-10 10H40q-10 0-10-10z" fill="#A9744F" stroke="#8A5A3B" stroke-width="3"/>
+        <rect x="36" y="46" width="24" height="22" rx="4" fill="#fff" opacity=".9"/>
+        <path d="M43 57h10M48 52v10" stroke="#A9744F" stroke-width="3" stroke-linecap="round"/>`);
+    case 'tac': // capsule
+      return wrap(`
+        <g transform="rotate(-35 48 48)">
+          <rect x="12" y="32" width="72" height="32" rx="16" fill="#fff" stroke="#8D7CE0" stroke-width="3"/>
+          <path d="M48 32h20a16 16 0 010 32H48z" fill="#A898F0" stroke="#8D7CE0" stroke-width="3"/>
+          <rect x="22" y="39" width="18" height="5" rx="2.5" fill="#ECE8FF"/>
+        </g>`);
+    case 'myc': // oblong tablet
+      return wrap(`
+        <g transform="rotate(-20 48 48)">
+          <rect x="10" y="30" width="76" height="36" rx="18" fill="#C9BFF7" stroke="#8D7CE0" stroke-width="3"/>
+          <rect x="22" y="38" width="26" height="6" rx="3" fill="#fff" opacity=".7"/>
+        </g>`);
+    case 'pred': // small round tablet
+      return wrap(`
+        <circle cx="48" cy="48" r="30" fill="#fff" stroke="#F26A85" stroke-width="3"/>
+        <path d="M27 48h42" stroke="#F7B3C0" stroke-width="4" stroke-linecap="round"/>
+        <path d="M30 34q8-9 20-9" fill="none" stroke="#FFE3E8" stroke-width="5" stroke-linecap="round"/>`);
+    case 'imm': // capsule + tablet together
+      return wrap(`
+        <g transform="rotate(-35 40 42)">
+          <rect x="10" y="30" width="60" height="26" rx="13" fill="#fff" stroke="#8D7CE0" stroke-width="3"/>
+          <path d="M40 30h17a13 13 0 010 26H40z" fill="#A898F0" stroke="#8D7CE0" stroke-width="3"/>
+        </g>
+        <circle cx="68" cy="68" r="17" fill="#C9BFF7" stroke="#8D7CE0" stroke-width="3"/>`);
+    default:
+      return wrap('');
+  }
+}
+
+/** App icon artwork (also used to generate the PNG icons). */
+export function iconArt() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#FFE3E8"/><g transform="translate(92 96) scale(1.72)">${beanInner('happy')}</g></svg>`;
+}

@@ -1,0 +1,17 @@
+{
+  "name": "새콩이 · 신장이식 회복 도우미",
+  "short_name": "새콩이",
+  "description": "신장이식 수술 뒤 회복을 돕는 도우미: 약 시간, 가글, 숨쉬기 운동, 음식, 생활 수칙",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFF7EE",
+  "theme_color": "#FFF7EE",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
