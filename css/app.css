@@ -419,6 +419,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .done h2 { font-size: 32px; font-weight: 800; }
 .done p { font-size: 20px; font-weight: 600; color: #5a4c57; max-width: 320px; }
 .done-btns { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.done p.note { font-size: 15px; font-weight: 500; color: var(--muted); } /* the small print on the "알림 켜기" question */
 
 /* ── toast ── */
 #toast {

@@ -7,7 +7,7 @@
 import { bean, medArt, breathStage, spiroStage, gargleStage } from './art.js';
 import { Player, initAudio, sfx, speak, stopSpeak, loadVoice, buzz, canBuzz } from './player.js';
 import { SAY } from './say.js';
-import { canPush, needsInstall, pushDenied, pushKnown, pushReady, pushOn, pushOff, pushSync } from './push.js';
+import { canPush, needsInstall, installed, pushDenied, pushUnasked, pushKnown, pushReady, pushOn, pushOff, pushSync } from './push.js';
 
 /* ───────────────────────── helpers ───────────────────────── */
 
@@ -895,6 +895,37 @@ function queuePush() {
   queuePush.t = setTimeout(sendPush, 800);
 }
 
+/** Switches reminders on (must run straight from a tap) and says so if it could not. */
+async function turnPushOn() {
+  const res = await pushOn(pushState(), HELLO);
+  S.push = res === 'on';
+  store.set('push', S.push);
+  // where it stopped stays on the settings screen, so it can be read out to whoever looks after the app
+  S.pushWhy = res.startsWith('failed') ? res.slice(7) || '?' : '';
+  if (res === 'denied') toast('알림이 허용되지 않았어요');
+  else if (S.pushWhy) toast('지금은 알림을 켤 수 없어요. 잠시 뒤에 다시 해 봐요');
+}
+
+/**
+ * Asks once, on opening the app from the Home Screen, whether to switch reminders on.
+ * The phone's own permission question may only follow a tap, so this screen comes first and
+ * its button is that tap. It is not shown again after either answer; the switch stays in Settings.
+ */
+function askPush() {
+  if (!installed || !S.pushOk || S.push || S.overlay || store.get('pushAsked', false) || !pushUnasked()) return;
+  openOverlay('ask', `
+    <div class="done c-sun">
+      <div class="done-art">${bean('happy')}</div>
+      <h2>시간에 맞춰 알려 드릴까요?</h2>
+      <p>앱을 닫아 두어도 일정 시간에 알림이 와요.</p>
+      <p class="note">알림을 켜면 일정 시간과 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>
+      <div class="done-btns">
+        <button class="btn primary big" data-act="ask-yes">알림 켜기</button>
+        <button class="btn ghost big" data-act="ask-no">나중에</button>
+      </div>
+    </div>`);
+}
+
 function pushSection() {
   if (needsInstall) {
     return `<h3>알림</h3>
@@ -997,14 +1028,20 @@ const actions = {
       return;
     }
     el.disabled = true; // the phone is asking for permission; a second tap must not start again
-    const res = await pushOn(pushState(), HELLO);
-    S.push = res === 'on';
-    store.set('push', S.push);
-    // where it stopped stays on the settings screen, so it can be read out to whoever looks after the app
-    S.pushWhy = res.startsWith('failed') ? res.slice(7) || '?' : '';
+    await turnPushOn();
     if (S.overlay === 'settings') keepScroll(openSettings);
-    if (res === 'denied') toast('알림이 허용되지 않았어요');
-    else if (S.pushWhy) toast('지금은 알림을 켤 수 없어요. 잠시 뒤에 다시 해 봐요');
+  },
+  async 'ask-yes'(el) {
+    if (el.disabled) return;
+    el.disabled = true;
+    store.set('pushAsked', true);
+    await turnPushOn();
+    if (S.overlay === 'ask') closeOverlay();
+  },
+  'ask-no'() {
+    store.set('pushAsked', true);
+    closeOverlay();
+    toast('⚙️ 설정에서 언제든 켤 수 있어요');
   },
   'item-on'(el) {
     const cfg = store.get('sched', {});
@@ -1117,5 +1154,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       if (S.overlay === 'settings') keepScroll(openSettings);
     }
     if (ok) queuePush();
+    askPush();
   });
 }

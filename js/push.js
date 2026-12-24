@@ -21,6 +21,12 @@ export const needsInstall = !canPush
 
 export const pushDenied = () => canPush && Notification.permission === 'denied';
 
+/** Opened from the Home Screen (installed), not in a browser tab. */
+export const installed = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+
+/** The phone has not been asked about notifications yet. */
+export const pushUnasked = () => canPush && Notification.permission === 'default';
+
 const savedKey = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 
 /** The key if it is already known (no waiting). */
