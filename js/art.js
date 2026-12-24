@@ -36,8 +36,12 @@ const MOODS = {
   gargle: ['smile', 'wavy'],
 };
 
-/** The bean, drawn in a 200×200 box, as a group you can place inside any SVG. */
-export function beanInner(mood = 'happy', { hands = false } = {}) {
+/**
+ * The bean, drawn in a 200×200 box, as a group you can place inside any SVG.
+ * `hands`: both hands resting on the lower belly. `feet: false`: leave the feet off
+ * (the lying-down picture draws its own legs).
+ */
+export function beanInner(mood = 'happy', { hands = false, feet = true } = {}) {
   const [eyes, mouth] = MOODS[mood] || MOODS.happy;
   const puff = mood === 'gargle';
   return `
@@ -45,17 +49,20 @@ export function beanInner(mood = 'happy', { hands = false } = {}) {
     <path d="M93 20C93 12 95 7 99 3" fill="none" stroke="#4DB88E" stroke-width="5" stroke-linecap="round"/>
     <path d="M99 4C109-7 123-3 125 5C115 11 105 11 99 4Z" fill="#6ED3A9"/>
     <path d="M98 5C91-7 77-7 73-1C81 9 91 11 98 5Z" fill="#8FE0BD"/>
-    <ellipse cx="74" cy="187" rx="13" ry="8" fill="#F26A85"/>
-    <ellipse cx="116" cy="187" rx="13" ry="8" fill="#F26A85"/>
+    ${feet ? `<ellipse cx="74" cy="187" rx="13" ry="8" fill="#F26A85"/>
+    <ellipse cx="116" cy="187" rx="13" ry="8" fill="#F26A85"/>` : ''}
     <path d="${BODY}" fill="#FF9BAC"/>
     <ellipse cx="66" cy="56" rx="15" ry="9" fill="#fff" opacity=".38" transform="rotate(-32 66 56)"/>
     <ellipse cx="${puff ? 58 : 60}" cy="115" rx="${puff ? 13 : 9}" ry="${puff ? 10 : 6}" fill="#FF6F8E" opacity=".5"/>
     <ellipse cx="${puff ? 128 : 127}" cy="115" rx="${puff ? 12 : 9}" ry="${puff ? 10 : 6}" fill="#FF6F8E" opacity=".5"/>
     ${EYES[eyes]}${MOUTH[mouth]}
     ${hands
-      ? `<g fill="#FFD3DA" stroke="#F26A85" stroke-width="2.5">
-           <ellipse cx="72" cy="152" rx="13" ry="9" transform="rotate(-12 72 152)"/>
-           <ellipse cx="116" cy="152" rx="13" ry="9" transform="rotate(12 116 152)"/>
+      ? `<g class="belly">
+           <ellipse cx="94" cy="150" rx="40" ry="24" fill="#FFB4C1"/>
+           <g fill="#FFD3DA" stroke="#F26A85" stroke-width="2.5">
+             <ellipse cx="72" cy="152" rx="13" ry="9" transform="rotate(-12 72 152)"/>
+             <ellipse cx="116" cy="152" rx="13" ry="9" transform="rotate(12 116 152)"/>
+           </g>
          </g>`
       : ''}
   </g>`;
@@ -68,33 +75,71 @@ export function bean(mood = 'happy', opts = {}) {
 
 /* ───────── exercise stages (animated through CSS classes in app.css) ───────── */
 
-const airDots = (dir, pts) =>
+const airDots = (dir, [cx, cy], pts) =>
   `<g class="air air-${dir}">` +
-  pts
-    .map(
-      ([dx, dy], i) =>
-        `<circle cx="160" cy="${dir === 'in' ? 160 : 176}" r="7" style="--dx:${dx}px;--dy:${dy}px;animation-delay:${i * 0.4}s"/>`
-    )
-    .join('') +
+  pts.map(([dx, dy], i) => `<circle cx="${cx}" cy="${cy}" r="7" style="--dx:${dx}px;--dy:${dy}px;animation-delay:${i * 0.4}s"/>`).join('') +
   `</g>`;
 
-/** Deep breathing + coughing. phase: ready | in | out | precough | cough */
-export function breathStage(phase) {
-  const mood = { ready: 'happy', in: 'inhale', out: 'exhale', precough: 'happy', cough: 'cough' }[phase] || 'happy';
+/** A small name tag with a dotted line to the part of the picture it names. */
+function tag(text, x, y, [tx, ty]) {
+  const w = text.length * 15 + 22;
+  return `
+  <g class="pose-tag">
+    <path d="M${x} ${y + 14}L${tx} ${ty}" fill="none" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 7"/>
+    <circle cx="${tx}" cy="${ty}" r="5" fill="${INK}"/>
+    <rect x="${x - w / 2}" y="${y - 16}" width="${w}" height="32" rx="16" fill="#fff" stroke="${INK}" stroke-width="2.5"/>
+    <text x="${x}" y="${y + 5.5}" text-anchor="middle" font-size="15" font-weight="800" fill="${INK}">${text}</text>
+  </g>`;
+}
+
+/**
+ * Deep breathing + coughing, in the posture the handout describes: lying half-sitting
+ * (반좌위) with the knees up and both hands supporting the lower belly.
+ * The slope of the bed is only a drawing — the handout gives no angle.
+ *
+ * phase: pose | ready | in | out | precough | cough
+ * tags: 'all' names the three parts of the posture; by default the player shows the
+ *       tags that belong to the step (pose → back and knees, ready/precough → hands).
+ * close: crop to the bean, for small pictures.
+ */
+export function breathStage(phase, { tags, close = false } = {}) {
+  const mood = { pose: 'happy', ready: 'happy', in: 'inhale', out: 'exhale', precough: 'happy', cough: 'cough' }[phase] || 'happy';
+  const NOSE = [118, 158];
+  const MOUTH = [124, 166];
   let extra = '';
-  if (phase === 'in') extra = airDots('in', [[-70, -120], [0, -140], [70, -120], [-36, -132]]);
-  if (phase === 'out') extra = airDots('out', [[-80, 90], [0, 112], [80, 90], [40, 104]]);
+  if (phase === 'in') extra = airDots('in', NOSE, [[96, -112], [150, -64], [34, -128], [126, -92]]);
+  if (phase === 'out') extra = airDots('out', MOUTH, [[104, -108], [150, -66], [52, -124], [132, -90]]);
   if (phase === 'cough')
     extra = `
-      <g class="burst">
+      <g class="burst" transform="translate(-60 34)">
         <path d="M250 62l10 18 20-6-8 19 18 11-20 6 2 21-16-13-15 14-1-21-20-5 17-12-9-19 21 5z" fill="#FFC94D"/>
         <text x="255" y="108" text-anchor="middle" font-size="17" font-weight="800" fill="${INK}">!</text>
       </g>`;
+
+  const show = tags === 'all' ? ['back', 'knee', 'hand'] : tags === false ? [] : { pose: ['back', 'knee'], ready: ['hand'], precough: ['hand'] }[phase] || [];
+  const TAGS = {
+    back: tag('반쯤 앉기', 62, 64, [44, 150]),
+    knee: tag('무릎 세우기', 262, 110, [226, 148]),
+    hand: tag('손은 아랫배', 226, 36, [158, 178]),
+  };
+
   return `
-  <svg class="stage-svg phase-${phase}" viewBox="0 0 320 300" aria-hidden="true">
+  <svg class="stage-svg lie phase-${phase}${close ? ' close' : ''}" viewBox="${close ? '28 78 236 176' : tags === 'all' ? '0 8 320 276' : '0 0 320 300'}" aria-hidden="true">
     <circle class="halo" cx="160" cy="158" r="126"/>
-    <g transform="translate(66 50)">${beanInner(mood, { hands: true })}</g>
-    ${extra}
+    <rect x="18" y="248" width="296" height="12" rx="6" fill="#D9B79A"/>
+    <rect x="30" y="258" width="10" height="18" rx="4" fill="#C49B7A"/>
+    <rect x="292" y="258" width="10" height="18" rx="4" fill="#C49B7A"/>
+    <path d="M138 238L22 150" fill="none" stroke="#E8DCCF" stroke-width="24" stroke-linecap="round"/>
+    <path d="M138 238L22 150" fill="none" stroke="#fff" stroke-width="19" stroke-linecap="round"/>
+    <rect x="124" y="228" width="190" height="20" rx="10" fill="#fff" stroke="#E8DCCF" stroke-width="2.5"/>
+    <ellipse cx="54" cy="150" rx="38" ry="16" transform="rotate(37 54 150)" fill="#BFE3FF"/>
+    <path d="M172 196L226 146L254 220" fill="none" stroke="#F58BA0" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+    <g transform="translate(6 168) rotate(-50) scale(.78)">${beanInner(mood, { hands: true, feet: false })}</g>
+    <g class="legs">
+      <path d="M160 206L214 156L244 222" fill="none" stroke="#FF9BAC" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="254" cy="222" rx="15" ry="8" fill="#F26A85"/>
+    </g>
+    ${extra}${show.map((k) => TAGS[k]).join('')}
   </svg>`;
 }
 
@@ -148,21 +193,6 @@ export function gargleStage(phase, kind) {
 }
 
 /* ───────── small pictures ───────── */
-
-/** Lying back with the bed head raised and knees up. */
-export function bedArt() {
-  return `
-  <svg viewBox="0 0 200 150" aria-hidden="true">
-    <rect x="14" y="112" width="172" height="14" rx="7" fill="#D9B79A"/>
-    <rect x="24" y="124" width="10" height="16" rx="4" fill="#C49B7A"/>
-    <rect x="166" y="124" width="10" height="16" rx="4" fill="#C49B7A"/>
-    <path d="M30 104L74 44" stroke="#BFE3FF" stroke-width="20" stroke-linecap="round"/>
-    <rect x="18" y="96" width="164" height="20" rx="10" fill="#fff" stroke="#E8DCCF" stroke-width="2"/>
-    <g transform="translate(34 2) rotate(38 60 80) scale(.5)">${beanInner('happy')}</g>
-    <path d="M92 100C100 100 112 54 128 54C144 54 150 100 176 100Z" fill="#8FE0BD"/>
-    <path d="M92 100C100 100 112 54 128 54" fill="none" stroke="#5CCBA5" stroke-width="3" stroke-linecap="round"/>
-  </svg>`;
-}
 
 /** Medicine pictures — simple drawings, not the real look of the product. */
 export function medArt(kind) {

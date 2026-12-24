@@ -135,7 +135,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .focus-row { display: flex; gap: 14px; align-items: center; }
 .focus .pic {
   width: 84px; height: 84px; flex: none; border-radius: 26px; background: #fff;
-  display: grid; place-items: center; padding: 10px; font-size: 30px;
+  display: grid; place-items: center; padding: 10px; font-size: 30px; position: relative; overflow: hidden;
 }
 .focus .pic.plain { background: none; padding: 0; }
 .focus-time { font-size: 16px; font-weight: 800; color: var(--c-deep); }
@@ -168,8 +168,10 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .tl-time small { display: block; font-size: 12px; color: var(--muted); font-weight: 700; }
 .tl-pic {
   width: 50px; height: 50px; flex: none; border-radius: 16px; background: var(--c-soft);
-  display: grid; place-items: center; padding: 7px; font-size: 17px;
+  display: grid; place-items: center; padding: 7px; font-size: 17px; position: relative; overflow: hidden;
 }
+.thumbs { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 2px; background: #fff; }
+.thumbs img { flex: 1; min-height: 0; width: 100%; object-fit: cover; display: block; }
 .tl-text { flex: 1; min-width: 0; }
 .tl-text b { display: block; font-size: 17px; font-weight: 800; }
 .tl-text small { display: block; font-size: 14px; color: var(--muted); }
@@ -177,9 +179,10 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
   width: 40px; height: 40px; flex: none; border-radius: 50%; border: 3px solid #e6d9cd;
   display: grid; place-items: center; font-weight: 900; font-size: 19px; color: transparent;
 }
-.tl.done .tl-main { background: #eefaf4; box-shadow: none; }
-.tl.done .tl-check { background: #5ccba5; border-color: #5ccba5; color: #fff; }
-.tl.done .tl-text b { color: #6d7f77; text-decoration: line-through; text-decoration-thickness: 2px; }
+/* a checked row keeps its size and look: only the check mark and a line through the name.
+   (The class is "checked", not "done" — ".done" is the exercise finish screen.) */
+.tl.checked .tl-check { background: #5ccba5; border-color: #5ccba5; color: #fff; }
+.tl.checked .tl-text b { text-decoration: line-through; text-decoration-thickness: 2px; }
 .tl.missed .tl-main { box-shadow: none; background: #f8efe6; }
 .tl.missed .tl-text small { color: #b4662a; font-weight: 700; }
 
@@ -194,6 +197,22 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .goal .big small { font-size: 18px; color: var(--muted); }
 .goal > small { color: var(--muted); font-size: 14.5px; }
 .quote { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: #e0f0ff; font-size: 14.5px; font-weight: 600; color: #2b5d8f; }
+.why { background: var(--c-soft); border-radius: 22px; }
+.why summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 54px; padding: 12px 16px; cursor: pointer; list-style: none;
+  font-size: 17px; font-weight: 800; color: var(--c-deep);
+}
+.why summary::-webkit-details-marker { display: none; }
+.why summary i {
+  flex: none; width: 11px; height: 11px; margin: 0 6px 5px 0;
+  border-right: 3px solid currentColor; border-bottom: 3px solid currentColor; border-radius: 2px;
+  transform: rotate(45deg); transition: transform 0.2s;
+}
+.why[open] summary i { transform: rotate(-135deg); margin-bottom: -5px; }
+.why p { font-size: 16px; font-weight: 600; line-height: 1.4; padding: 0 16px; }
+.why p + p { margin-top: 5px; }
+.why p:last-child { padding-bottom: 16px; }
 .tip { background: var(--c-soft); border-radius: 18px; padding: 12px 14px; font-weight: 700; }
 
 .ex-card {
@@ -210,14 +229,14 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .med { background: var(--card); border-radius: 28px; padding: 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; }
 .med-head { display: flex; gap: 14px; align-items: center; }
 .med-pic { width: 104px; height: 104px; flex: none; border-radius: 26px; background: var(--c-soft); padding: 12px; overflow: hidden; }
-.med-pic.photo { padding: 0; }
-.med-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.med-photo { margin: 0; }
+.med-photo img { display: block; width: 100%; height: auto; border-radius: 18px; background: var(--c-soft); }
+.med-photo figcaption { margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--muted); text-align: center; }
 .med-name h2 { font-size: 22px; font-weight: 800; line-height: 1.2; margin-top: 4px; }
 .med-name p { color: var(--muted); font-size: 15px; }
 .tag { display: inline-block; background: var(--c-soft); color: var(--c-deep); font-size: 13px; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
 .med-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .med-actions .btn { min-height: 48px; font-size: 16px; flex: 1 1 auto; }
-.photo-btn { cursor: pointer; }
 .pic-note { font-size: 13.5px; color: var(--muted); }
 
 /* ── food ── */
@@ -260,15 +279,23 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .ov-foot { flex: none; padding: 10px 18px calc(16px + var(--safe-b)); }
 .ov-foot .btn-row { margin-top: 0; }
 
+.pose-card { background: var(--card); border-radius: 26px; padding: 10px 14px 16px; box-shadow: var(--shadow); }
+.pose-card .stage-svg { max-width: 340px; height: auto; margin: 0 auto; }
+.pose-card h3 { margin: 6px 4px 0; }
+.pose-card ol { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.pose-card li { display: flex; }
 .steps { display: flex; flex-direction: column; gap: 10px; }
 .steps li { display: flex; align-items: center; gap: 14px; background: var(--card); border-radius: 22px; padding: 10px 14px 10px 10px; box-shadow: var(--shadow); }
-.step-pic { width: 92px; flex: none; background: var(--c-soft); border-radius: 18px; padding: 8px; }
+.step-pic { width: 104px; flex: none; background: var(--c-soft); border-radius: 18px; padding: 6px; }
 .step-text { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; font-size: 17px; }
 .step-text b {
   flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #fff;
   display: grid; place-items: center; font-size: 15px; font-weight: 800;
 }
 
+/* the 약 / 가글 switch stays in reach under the top bar while the cards scroll */
+.subtabs { position: sticky; top: calc(68px + var(--safe-t)); z-index: 4; margin: 0 -4px; padding: 4px; border-radius: 999px; background: var(--bg); }
+.subtabs .seg button { font-size: 17px; min-height: 50px; }
 .seg { display: flex; background: #f3e8dd; border-radius: 999px; padding: 4px; gap: 4px; }
 .seg button { flex: 1; min-height: 48px; border-radius: 999px; font-weight: 800; font-size: 16px; text-align: center; color: var(--muted); }
 .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(120, 80, 60, 0.14); }
@@ -326,8 +353,23 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .bubbles circle { opacity: 0; transform-box: fill-box; transform-origin: center; animation: bubble 2s ease-in infinite; }
 .gargle.phase-hold .bean { animation: wiggle 0.7s ease-in-out infinite; }
 
+/* lying posture (deep breathing + coughing): the belly rises under the hands */
+.lie .bean { animation: none; }
+.lie .belly { transform-box: fill-box; transform-origin: center; }
+.lie.phase-in .bean { animation: lie-in var(--dur) ease-in-out forwards; }
+.lie.phase-out .bean { animation: lie-out var(--dur) ease-in-out forwards; }
+.lie.phase-in .belly { animation: belly-in var(--dur) ease-in-out forwards; }
+.lie.phase-out .belly { animation: belly-out var(--dur) ease-in-out forwards; }
+.lie.phase-cough .bean { animation: cough 0.55s ease-in-out 2; }
+.lie.phase-ready .belly, .lie.phase-precough .belly { animation: press 1.3s ease-in-out infinite; }
+.lie.phase-pose .legs { transform-box: fill-box; transform-origin: 0 100%; animation: knees 1.6s ease-in-out infinite; }
+.pose-tag { animation: tag-in 0.45s ease-out both; }
+.pose-tag text { font-family: inherit; }
+.stage-svg.close { overflow: hidden; border-radius: 14px; }
+
 /* pictures shown outside the player stay still */
-.steps .stage-svg *, .ex-card .stage-svg * { animation: none !important; }
+.steps .stage-svg *, .ex-card .stage-svg *, .pose-card .stage-svg * { animation: none !important; }
+.steps .lie.phase-in .belly { transform: scale(1.22); }
 .steps .spiro.phase-in .ball, .ex-card .spiro.phase-in .ball { transform: translateY(var(--h, -120px)); }
 .steps .air circle { opacity: 0.7; transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5)); }
 
@@ -336,6 +378,13 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 @keyframes halo-out { from { transform: scale(1); } to { transform: scale(0.84); } }
 @keyframes bean-in { from { transform: scale(1); } to { transform: scale(1.13); } }
 @keyframes bean-out { from { transform: scale(1.13); } to { transform: scale(1); } }
+@keyframes lie-in { from { transform: scale(1); } to { transform: scale(1.05); } }
+@keyframes lie-out { from { transform: scale(1.05); } to { transform: scale(1); } }
+@keyframes belly-in { from { transform: scale(1); } to { transform: scale(1.24); } }
+@keyframes belly-out { from { transform: scale(1.24); } to { transform: scale(1); } }
+@keyframes press { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.93); } }
+@keyframes knees { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-2.5deg); } }
+@keyframes tag-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes cough {
   0%, 100% { transform: translateY(0) scale(1); }
   30% { transform: translateY(5px) scale(1.07, 0.91); }

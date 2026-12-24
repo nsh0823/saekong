@@ -3,12 +3,12 @@
 A small installable web app (PWA) that helps a patient recover after a kidney transplant.
 
 - **오늘** — today's medicines, mouth rinses and meals as a checklist, plus a 1-hour water timer
-- **운동** — guided deep breathing, coughing and inspirometer practice with animation, countdown, beeps and Korean voice
-- **약** — one card per medicine and rinse, with rinse timers and a place for a photo of the patient's own medicine
+- **운동** — guided deep breathing, coughing and inspirometer practice, drawn in the posture the handout describes, with animation, countdown, beeps and a recorded Korean voice
+- **약** — one card per medicine and rinse, with a photo of each and rinse timers
 - **음식** — the low-microbial diet in pictures
 - **생활** — mask, hand washing, visitors, water
 
-Korean by default, English optional. Works offline once opened. Nothing leaves the phone.
+Korean only. Works offline once opened. Nothing leaves the phone.
 
 ## Run locally
 
@@ -17,6 +17,18 @@ python3 -m http.server 8765
 ```
 
 Open http://127.0.0.1:8765.
+
+## Voice
+
+The spoken sentences are in `js/say.js` and are recorded with [Typecast](https://typecast.ai)
+into `audio/voice/`. After changing a sentence, put `TYPECAST_API=…` in `.env.local` and run:
+
+```
+node tools/make-voice.mjs
+```
+
+The voice is chosen at the top of that script (`--all` records everything again with a new
+voice). Without a recording the phone's own Korean voice reads the sentence.
 
 ## Deploy
 

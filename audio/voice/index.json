@@ -1,0 +1,28 @@
+{
+  "voice": "Seonha (선하)",
+  "model": "ssfm-v31",
+  "files": {
+    "반쯤 앉은 자세로 누워, 무릎을 세워요": "audio/voice/pose.6198b491.mp3",
+    "손으로 아랫배를 받쳐요": "audio/voice/belly.a5185fb6.mp3",
+    "코로 숨을 깊이 들이마셔요": "audio/voice/in1.2917e9b6.mp3",
+    "들이마셔요": "audio/voice/in.0d234cc6.mp3",
+    "입을 오므리고 천천히 내쉬어요": "audio/voice/out1.e505447d.mp3",
+    "내쉬어요": "audio/voice/out.5397d4c8.mp3",
+    "이제 기침을 세 번 해요. 손으로 아랫배를 받쳐요": "audio/voice/precough.7b548070.mp3",
+    "기침!": "audio/voice/cough.0c384c9b.mp3",
+    "기구를 입에 물어요": "audio/voice/spiroReady.d39ce6a2.mp3",
+    "입으로 숨을 힘껏 들이마셔요": "audio/voice/spiroIn1.8a20548b.mp3",
+    "힘껏 들이마셔요": "audio/voice/spiroIn.28414a7e.mp3",
+    "기구를 입에서 떼고, 아주 천천히 내쉬어요": "audio/voice/spiroOut1.6c8a3b41.mp3",
+    "아주 천천히 내쉬어요": "audio/voice/spiroOut.78e45591.mp3",
+    "삼십 초쯤 쉬어요": "audio/voice/spiroRest.c623b774.mp3",
+    "니스타틴 오 씨씨를 입안에 넣어요": "audio/voice/nysReady.0bda4bd8.mp3",
+    "입안에 골고루 퍼지게, 약 일 분 동안 머금어요": "audio/voice/nysHold.38b03fec.mp3",
+    "이제 뱉거나 삼켜요": "audio/voice/nysDone.65299688.mp3",
+    "헥사메딘 십오 씨씨를 입안에 넣어요": "audio/voice/hexReady.0b8fc794.mp3",
+    "약 삼십 초 동안 입안에 머금어요": "audio/voice/hexHold.5357cef5.mp3",
+    "이제 뱉어 내요": "audio/voice/hexDone.fbf9d175.mp3",
+    "잘했어요!": "audio/voice/done.fbaa902f.mp3",
+    "말로 안내해 드릴게요": "audio/voice/voiceOn.45f5ac70.mp3"
+  }
+}

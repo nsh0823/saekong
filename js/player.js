@@ -1,48 +1,128 @@
 // player.js — sounds, spoken instructions, and the step-by-step timer used by the exercises.
 
 let ctx = null;
+let out = null; // everything the app plays goes through this one volume node
 
 /** Must be called from a tap (browsers only allow sound after a user gesture). */
 export function initAudio() {
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = ctx || new AC();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (!ctx) {
+      ctx = new AC();
+      out = ctx.createGain();
+      out.connect(ctx.destination);
+      // iPhone: count the guide as media playback, so the ring/silent switch does not
+      // silence the beeps and the voice. The 🔊 button in the exercise is the mute.
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+    }
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
   } catch {
     /* sound is optional */
   }
 }
 
-function tone(from, to, dur, delay = 0, vol = 0.2) {
-  if (!ctx || ctx.state !== 'running') return;
-  const t = ctx.currentTime + delay;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(from, t);
-  if (to !== from) osc.frequency.linearRampToValueAtTime(to, t + dur);
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(vol, t + 0.03);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start(t);
-  osc.stop(t + dur + 0.05);
+/**
+ * Resolves true once the audio clock is running. Safari starts it a moment after the tap,
+ * and a phone can put it to sleep; a sound asked for while it stays asleep is dropped,
+ * not saved up to play late.
+ */
+function running() {
+  if (!ctx) return Promise.resolve(false);
+  if (ctx.state === 'running') return Promise.resolve(true);
+  return Promise.race([
+    ctx.resume().then(() => ctx.state === 'running'),
+    new Promise((res) => setTimeout(() => res(false), 400)),
+  ]).catch(() => false);
+}
+
+/* ───────── beeps ───────── */
+
+function tone(from, to, dur, delay = 0, vol = 0.22) {
+  const play = () => {
+    const t = ctx.currentTime + delay;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(vol, t + 0.03);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    env.connect(out);
+    // The note plus a quieter octave above it: a small phone speaker barely plays a low sine alone.
+    for (const [mult, level] of [[1, 1], [2, 0.3]]) {
+      const osc = ctx.createOscillator();
+      const part = ctx.createGain();
+      part.gain.value = level;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(from * mult, t);
+      if (to !== from) osc.frequency.linearRampToValueAtTime(to * mult, t + dur);
+      osc.connect(part).connect(env);
+      osc.start(t);
+      osc.stop(t + dur + 0.05);
+    }
+  };
+  if (ctx && ctx.state === 'running') play();
+  else running().then((ok) => ok && play());
 }
 
 export const sfx = {
-  in: () => tone(392, 587, 0.55), // rising = breathe in
-  out: () => tone(587, 392, 0.65), // falling = breathe out
-  cough: () => { tone(660, 660, 0.12); tone(660, 660, 0.12, 0.18); },
-  tick: () => tone(880, 880, 0.08, 0, 0.12),
-  soft: () => tone(523, 523, 0.25, 0, 0.14),
-  done: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.24, i * 0.14)),
+  in: () => tone(523, 784, 0.6), // rising = breathe in
+  out: () => tone(784, 523, 0.7), // falling = breathe out
+  cough: () => { tone(880, 880, 0.1); tone(880, 880, 0.1, 0.16); },
+  tick: () => tone(988, 988, 0.08, 0, 0.13), // countdown: 3, 2, 1
+  soft: () => tone(659, 659, 0.28, 0, 0.16), // a new step
+  done: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, i === 3 ? 0.5 : 0.24, i * 0.14)),
   alert: () => { tone(784, 784, 0.18); tone(1047, 1047, 0.3, 0.22); },
 };
 
-// Spoken instructions are ALWAYS Korean, whatever language the screen is set to.
-// Picking a Korean voice explicitly stops a phone whose default voice is English from
-// reading the Korean text with an English voice.
+/* ───────── spoken instructions ───────── */
+
+// Spoken instructions are ALWAYS Korean. Each sentence in say.js has a recording made with
+// Typecast (audio/voice/, listed in index.json by its exact wording). A sentence with no
+// recording — or when the recording cannot be loaded — is read by the phone's own Korean voice.
+
+const VOICE_INDEX = 'audio/voice/index.json';
+const voiceFiles = fetch(VOICE_INDEX)
+  .then((res) => (res.ok ? res.json() : null))
+  .then((index) => (index && index.files) || {})
+  .catch(() => ({}));
+
+const clips = new Map(); // sentence → Promise<{ buffer, lead } | null>
+const VOICE_VOL = 0.75; // leaves room for a beep that is still sounding
+
+/** Seconds of silence at the start of a recording, so the voice starts when it is asked to. */
+function leadIn(buffer) {
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i += 32) {
+    if (Math.abs(data[i]) > 0.02) return Math.max(0, i / buffer.sampleRate - 0.03);
+  }
+  return 0;
+}
+
+const decode = (bytes) =>
+  new Promise((res, rej) => {
+    const p = ctx.decodeAudioData(bytes, res, rej); // callbacks for old Safari, promise elsewhere
+    if (p && p.catch) p.catch(rej);
+  });
+
+function clip(text) {
+  if (!ctx || !text) return Promise.resolve(null);
+  if (!clips.has(text)) {
+    clips.set(
+      text,
+      voiceFiles
+        .then((files) => (files[text] ? fetch(files[text]).then((res) => (res.ok ? res.arrayBuffer() : Promise.reject())).then(decode).then((buffer) => ({ buffer, lead: leadIn(buffer) })) : null))
+        .catch(() => { clips.delete(text); return null; }) // try again next time
+    );
+  }
+  return clips.get(text);
+}
+
+/** Fetch the recordings for these sentences ahead of time. Call after initAudio(). */
+export function loadVoice(texts) {
+  new Set(texts).forEach((text) => clip(text));
+}
+
+// The phone's own voice. Picking a Korean voice explicitly stops a phone whose default
+// voice is English from reading the Korean text with an English voice.
 let koVoice = null;
 function pickKoreanVoice() {
   try {
@@ -56,9 +136,8 @@ if ('speechSynthesis' in window) {
   speechSynthesis.addEventListener?.('voiceschanged', pickKoreanVoice);
 }
 
-/** Speak a Korean instruction. `text` must be Korean. */
-export function speak(text) {
-  if (!('speechSynthesis' in window) || !text) return;
+function deviceSpeak(text) {
+  if (!('speechSynthesis' in window)) return;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -71,7 +150,47 @@ export function speak(text) {
   }
 }
 
+let speakId = 0; // goes up whenever speech is replaced or stopped
+let playing = null; // { src, gain } of the recording that is sounding
+let speakTimer = null;
+
+/** Speak a Korean sentence from say.js, `delay` seconds from now. Replaces whatever is being said. */
+export function speak(text, delay = 0) {
+  stopSpeak();
+  if (!text) return;
+  const id = speakId;
+  const due = performance.now() + delay * 1000;
+  Promise.all([clip(text), running()]).then(([rec, ok]) => {
+    if (id !== speakId) return;
+    const wait = Math.max(0, due - performance.now()) / 1000;
+    if (rec && ok) {
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      gain.gain.value = VOICE_VOL;
+      src.buffer = rec.buffer;
+      src.connect(gain).connect(out);
+      src.onended = () => { if (playing && playing.src === src) playing = null; };
+      src.start(ctx.currentTime + wait, rec.lead);
+      playing = { src, gain };
+    } else {
+      speakTimer = setTimeout(() => deviceSpeak(text), wait * 1000);
+    }
+  });
+}
+
 export function stopSpeak() {
+  speakId += 1;
+  clearTimeout(speakTimer);
+  if (playing) {
+    const { src, gain } = playing;
+    playing = null;
+    try {
+      // fade out quickly instead of cutting, so there is no click
+      gain.gain.setValueAtTime(VOICE_VOL, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.06);
+      src.stop(ctx.currentTime + 0.08);
+    } catch { /* already ended */ }
+  }
   try { speechSynthesis.cancel(); } catch { /* ignore */ }
 }
 

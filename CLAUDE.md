@@ -30,12 +30,21 @@ matters more than features.
 
 ## Language and sound
 
-- Screen text is Korean by default, with an English option. Every string is a
-  `['한국어', 'English']` pair or `L('한국어', 'English')`.
-- **Spoken instructions are always Korean**, whatever the screen language. A step's `say`
-  is a plain Korean string, and `speak()` in `js/player.js` always uses a Korean voice.
-  Never add English speech.
+- The app is Korean only, on screen and in speech. There is no language setting; do not add
+  English strings or English speech.
 - Korean copy is short, friendly 해요체. One idea per line. Prefer a picture to a sentence.
+- **Every spoken sentence lives in `js/say.js`** and follows the content rules above, like
+  screen text. A step's `say` is one of those sentences.
+- The sentences are recorded with Typecast into `audio/voice/` (voice and settings are at the
+  top of `tools/make-voice.mjs`). After changing, adding or removing a sentence, run
+  `node tools/make-voice.mjs` and listen to the new recordings — a synthetic voice can misread
+  a word. `audio/voice/index.json` maps each sentence, by its exact wording, to its file; a
+  sentence with no matching recording is read by the phone's own Korean voice, so speech never
+  says something different from `say.js`.
+- The Typecast key is `TYPECAST_API` in `.env.local` (git-ignored). It is used only by that
+  script. The app never calls Typecast: never put the key in a file the browser loads.
+- Beeps are made with Web Audio in `js/player.js` (`sfx`). A step plays its beep first and
+  its sentence a moment later (`CUE_GAP`).
 
 ## Design
 
@@ -43,21 +52,28 @@ matters more than features.
   All artwork is original SVG in `js/art.js`. Do not copy characters from other apps.
 - Super easy to use: large text (17px base), tap targets of at least 44px, one main action per
   screen, no accounts, no typing.
-- Medicine drawings are labelled as not the real appearance. Real photos come from the user
-  (`images/meds/` + the `img` field in `MEDS`) or from the patient's own camera in the app.
-  Do not download product photos from the web: a wrong pill picture is a safety risk.
+- Medicine photos come only from the user, as files in `images/meds/` (`img`, `thumb` and
+  `shown` in `MEDS`; `shown` is the product name printed under the photo). There is no
+  in-app camera. Do not download product photos from the web or swap one for another: a wrong
+  pill picture is a safety risk. Before adding or changing a photo, check what it shows
+  (imprint, label) against a drug database and record it in `docs/content-sources.md`.
+  A medicine without a photo falls back to a drawing labelled as not the real appearance.
 
 ## Code
 
 No build step, no dependencies, no backend. Plain HTML, CSS and ES modules; all state is in
-`localStorage` under the `sk:` prefix.
+`localStorage` under the `sk:` prefix. The only script that is run by hand is the voice
+recorder, and only when a spoken sentence changes.
 
 | File | What it holds |
 |---|---|
 | `index.html` | Shell: header, view, tab bar, overlay |
-| `js/app.js` | Schedule, medicines, exercises, all wording, screens, actions |
+| `js/app.js` | Schedule, medicines, exercises, all screen wording, screens, actions |
+| `js/say.js` | Every spoken sentence |
 | `js/art.js` | Mascot and every picture, as inline SVG strings |
-| `js/player.js` | Beeps (Web Audio), Korean speech, the step timer |
+| `js/player.js` | Beeps (Web Audio), playback of the recorded voice, the step timer |
+| `audio/voice/` | Recorded sentences (MP3) and `index.json`; written by the script below |
+| `tools/make-voice.mjs` | Records the sentences in `js/say.js` with Typecast (developer tool, Node 18+) |
 | `css/app.css` | All styles and the exercise animations |
 | `sw.js` | Offline cache, network-first. Bump `CACHE` when files are added |
 | `manifest.webmanifest`, `icons/` | Install metadata. PNG icons are rendered from `icons/icon.svg` |
