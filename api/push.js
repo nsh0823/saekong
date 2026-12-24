@@ -130,7 +130,9 @@ async function send(rec, { title, body, tag }) {
         'Content-Type': 'application/octet-stream',
         TTL: String(PUSH_TTL),
         Urgency: 'high',
-        Topic: tag, // a newer reminder for the same row replaces one still waiting for the phone
+        // No Topic header: Apple's push service refuses one that is not valid Base64 ('hello' and
+        // 'bfast' are not), and it is not needed. The notification's `tag` already makes a newer
+        // reminder for the same row replace the older one on the phone.
       },
       body: encrypt(rec.sub, message),
     });
