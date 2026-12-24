@@ -153,9 +153,13 @@ above sets them. The app says so on the exercise start screens.
 | 3 seconds per cough, 4–6 second "get ready" steps (6 seconds to take up the posture) | exercise step lists | Interface timing |
 | The slope of the bed in the posture drawing | `breathStage` in `js/art.js` | Sheet 5 says "반좌위" and gives no angle; the app prints none |
 | Beeps, and the 0.35-second gap between a beep and the spoken sentence | `sfx` in `js/player.js`, `CUE_GAP` in `js/app.js` | Sound design only |
+| Vibration patterns (one pulse to breathe in, two to breathe out, and so on) | `BUZZ` in `js/player.js` | Interface only; Android browsers only |
 | The recorded voice (Typecast "Seonha", model ssfm-v31) | `tools/make-voice.mjs`, `audio/voice/` | Reads the sentences in `js/say.js` word for word. The recordings were checked by length and loudness only — **they still need to be listened to** |
 | Inspirometer session ends when the patient presses 끝내기 (hard stop at 30) | `SPIRO_MAX` | Handout gives no number of repeats |
 | "Do this now" window: from 15 minutes before to 90 minutes after a time | `allItems()` | Decides only which card is shown first |
+| Push reminder wording: "오전 10시 · 면역억제제" and, under it, "빈속에 · 아침 약" | `pushState` in `js/app.js` | No new content: the time, name and line of the schedule row already on screen (rows in section 1). One per row that has a clock time, the same rows as the in-app chime; none for a row that is ticked or switched off |
+| Push reminder timing: sent at the row's time, up to 30 minutes late if the scheduler was late; kept 1 hour for a phone that is offline | `LATE_MIN`, `PUSH_TTL` in `api/push.js` | Delivery only. A push can be late or lost, so the settings screen keeps the advice to set a phone alarm for medicine times |
+| First notification when 시간 알림 is switched on ("알림이 켜졌어요. 일정 시간에 알려 드릴게요.") and the settings notes about push | `HELLO`, `pushSection` in `js/app.js` | Interface only |
 | Drawing of the inspirometer with three balls | `spiroStage` in `js/art.js` | SNUH confirms "ball"; the number of balls is not confirmed |
 | Drawings of pills and bottles | `medArt` in `js/art.js` | Only a fallback for a medicine with no photo; labelled in the app as not the real appearance |
 

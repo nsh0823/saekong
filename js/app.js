@@ -5,8 +5,9 @@
 // Do not add medical content from memory. See CLAUDE.md.
 
 import { bean, medArt, breathStage, spiroStage, gargleStage } from './art.js';
-import { Player, initAudio, sfx, speak, stopSpeak, loadVoice } from './player.js';
+import { Player, initAudio, sfx, speak, stopSpeak, loadVoice, buzz, canBuzz } from './player.js';
 import { SAY } from './say.js';
+import { canPush, needsInstall, pushDenied, pushKnown, pushReady, pushOn, pushOff, pushSync } from './push.js';
 
 /* ───────────────────────── helpers ───────────────────────── */
 
@@ -38,6 +39,9 @@ const store = {
 const S = {
   sound: store.get('sound', true),
   voice: store.get('voice', true),
+  buzz: store.get('buzz', true), // vibration cues (only phones whose browser can vibrate)
+  push: store.get('push', false), // reminders while the app is closed (js/push.js); off until the user switches it on
+  pushOk: pushKnown(), // is there a push server behind this copy of the app? (asked again at start)
   tab: 'today',
   medTab: 'pill', // which half of the 약 tab is showing: 'pill' or 'rinse'
   overlay: null,
@@ -124,6 +128,8 @@ function allItems() {
   return list.sort((a, b) => a.key - b.key);
 }
 const items = () => allItems().filter((it) => it.on);
+/** The rows that get a reminder: the ones with a clock time of their own. */
+const clockItems = () => items().filter((it) => it.t && !it.follows && !it.between);
 const itemTitle = (it) => (it.kind === 'meal' ? txt(it.when) : txt(KIND[it.kind].name));
 const itemSub = (it) => (it.kind === 'meal' ? txt(KIND.meal.hint) : txt(it.when));
 
@@ -158,6 +164,7 @@ function setDone(id, value) {
   if (value) map[id] = Date.now();
   else delete map[id];
   store.set('done:' + todayKey(), map);
+  queuePush(); // the server does not remind about something already ticked
 }
 
 /** What to show in the big card: something due now, the next thing, or all finished. */
@@ -781,11 +788,13 @@ function startPlay(ex, from) {
       $('#p-bar').innerHTML = '<i></i>';
       const cue = canSfx() && step.sound;
       if (cue) sfx[step.sound]();
+      if (S.buzz && step.sound) buzz(step.sound);
       if (canVoice() && step.say) speak(step.say, cue ? CUE_GAP : 0);
     },
     onTick(left, step) {
       $('#p-num').textContent = left;
       if (canSfx() && step.tick && left <= 3) sfx.tick();
+      if (S.buzz && step.tick && left <= 3) buzz('tick');
     },
     onDone: finishPlay,
   });
@@ -803,6 +812,7 @@ function finishPlay() {
   if (from) setDone(from, true);
   const chime = canSfx();
   if (chime) sfx.done();
+  if (S.buzz) buzz('done');
   if (canVoice()) speak(res.say, chime ? 0.9 : 0);
   run = null;
   keepAwake(false);
@@ -831,21 +841,73 @@ function openSettings() {
     <div class="sheet">
       <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">✕</button><h2>설정</h2><span class="icon-btn ghost"></span></header>
       <div class="ov-body">
-        <h3>소리</h3>
+        <h3>${canBuzz ? '소리와 진동' : '소리'}</h3>
         <ul class="set-list">
           <li><span class="set-name"><b>효과음</b><small>숨쉬기 박자 · 카운트다운 · 알림 소리</small></span>${sw('sound', S.sound)}</li>
           <li><span class="set-name"><b>말로 안내</b><small>운동할 때 목소리로 알려줘요</small></span>${sw('voice', S.voice)}</li>
+          ${canBuzz ? `<li><span class="set-name"><b>진동</b><small>숨쉬기 박자와 알림을 진동으로도 알려줘요</small></span>${sw('buzz', S.buzz)}</li>` : ''}
         </ul>
+        ${pushSection()}
         <h3>하루 일정</h3>
         <p class="note">안내문에 적힌 시간이에요. 병원에서 다른 시간을 알려줬다면 그대로 맞춰 주세요. 안 하는 것은 꺼 두면 돼요.</p>
         <ul class="set-list sched">${rows}</ul>
         <button class="btn ghost" data-act="reset-sched">일정을 처음대로 되돌리기</button>
         <h3>홈 화면에 추가</h3>
         <p class="note">아이폰: Safari 공유 버튼 → ‘홈 화면에 추가’. 안드로이드: Chrome 메뉴 → ‘앱 설치’. 그러면 앱처럼 열리고 인터넷 없이도 돼요.</p>
-        <p class="note">알림 소리는 앱이 열려 있을 때만 나요. 약 시간은 휴대폰 알람도 같이 맞춰 두세요.</p>
+        ${S.pushOk ? '' : `<p class="note">알림 소리는 앱이 열려 있을 때만 나요. 약 시간은 휴대폰 알람도 같이 맞춰 두세요.</p>`}
         <p class="note">이 앱은 병원 안내문을 쉽게 정리한 도우미예요. 의료진의 말이 항상 먼저예요.</p>
       </div>
     </div>`);
+}
+
+/* ───────────────────────── reminders while the app is closed ───────────────────────── */
+
+// The server (api/push.js) sends a notification at each clock time. It is told the times and
+// what is ticked today, and is told again whenever either changes, so it never reminds about
+// something already done. The words are the schedule row's own: the same time, name and line
+// that are on screen. See js/push.js for the plumbing.
+const HELLO = { title: '새콩이', body: '알림이 켜졌어요. 일정 시간에 알려 드릴게요.' };
+
+const pushState = () => ({
+  tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  day: todayKey(),
+  done: Object.keys(doneMap()),
+  items: clockItems().map((it) => ({ id: it.id, t: it.t, title: `${fmtTime(it.t)} · ${itemTitle(it)}`, body: itemSub(it) })),
+});
+
+async function sendPush() {
+  clearTimeout(queuePush.t);
+  queuePush.t = null;
+  if (!S.push) return;
+  if (!(await pushSync(pushState()))) {
+    // notifications were switched off in the phone's own settings
+    S.push = false;
+    store.set('push', false);
+    if (S.overlay === 'settings') keepScroll(openSettings);
+  }
+}
+
+/** Tells the server soon; several changes in a row go out as one message. */
+function queuePush() {
+  if (!S.push) return;
+  clearTimeout(queuePush.t);
+  queuePush.t = setTimeout(sendPush, 800);
+}
+
+function pushSection() {
+  if (needsInstall) {
+    return `<h3>알림</h3>
+        <p class="note">아이폰은 홈 화면에 추가한 뒤 그 앱에서 알림을 켤 수 있어요. 아래 ‘홈 화면에 추가’를 봐 주세요.</p>`;
+  }
+  if (!canPush || !S.pushOk) return '';
+  return `<h3>알림</h3>
+        <ul class="set-list">
+          <li><span class="set-name"><b>시간 알림</b><small>앱을 닫아 두어도 일정 시간에 알려줘요</small></span>
+            <button class="switch ${S.push ? 'on' : ''}" role="switch" aria-checked="${S.push}" data-act="push"><i></i></button></li>
+        </ul>
+        ${pushDenied() ? `<p class="note">알림이 막혀 있어요. 휴대폰 설정에서 새콩이 알림을 허용해 주세요.</p>` : ''}
+        <p class="note">알림은 늦거나 안 올 수도 있어요. 약 시간은 휴대폰 알람도 같이 맞춰 두세요.</p>
+        <p class="note">알림을 켜면 일정 시간과 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>`;
 }
 
 /* ───────────────────────── actions ───────────────────────── */
@@ -865,12 +927,14 @@ const actions = {
     const now = !doneMap()[id];
     setDone(id, now);
     if (now && S.sound) sfx.soft();
+    if (now && S.buzz) buzz('check');
     renderView();
   },
   check(el) {
     initAudio();
     setDone(el.dataset.id, true);
     if (S.sound) sfx.done();
+    if (S.buzz) buzz('check');
     renderView();
   },
   prep: (el) => openPrep(el.dataset.ex),
@@ -918,17 +982,35 @@ const actions = {
     const key = el.dataset.key;
     S[key] = !S[key];
     store.set(key, S[key]);
-    if (S[key]) { initAudio(); if (key === 'sound') sfx.soft(); else speak(SAY.voiceOn); }
+    if (S[key]) { initAudio(); if (key === 'sound') sfx.soft(); else if (key === 'buzz') buzz('check'); else speak(SAY.voiceOn); }
     keepScroll(openSettings);
+  },
+  async push(el) {
+    if (el.disabled) return;
+    if (S.push) {
+      S.push = false;
+      store.set('push', false);
+      keepScroll(openSettings);
+      await pushOff();
+      return;
+    }
+    el.disabled = true; // the phone is asking for permission; a second tap must not start again
+    const res = await pushOn(pushState(), HELLO);
+    S.push = res === 'on';
+    store.set('push', S.push);
+    if (S.overlay === 'settings') keepScroll(openSettings);
+    if (res === 'denied') toast('알림이 허용되지 않았어요');
+    else if (res === 'failed') toast('지금은 알림을 켤 수 없어요. 잠시 뒤에 다시 해 봐요');
   },
   'item-on'(el) {
     const cfg = store.get('sched', {});
     const cur = allItems().find((it) => it.id === el.dataset.id);
     cfg[cur.id] = { ...cfg[cur.id], on: !cur.on };
     store.set('sched', cfg);
+    queuePush();
     keepScroll(openSettings);
   },
-  'reset-sched'() { store.del('sched'); keepScroll(openSettings); },
+  'reset-sched'() { store.del('sched'); queuePush(); keepScroll(openSettings); },
 };
 
 function keepScroll(fn) {
@@ -957,13 +1039,19 @@ document.addEventListener('change', (e) => {
     const cfg = store.get('sched', {});
     cfg[t.dataset.time] = { ...cfg[t.dataset.time], t: t.value };
     store.set('sched', cfg);
+    queuePush();
   }
 });
 
 // Pause an exercise if the screen is left, so the countdown never runs unseen.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && run && !run.player.paused) actions.pause($('#p-pause'));
+  // leaving: send a waiting change now. Coming back (perhaps from a reminder): show the list as it is now.
+  if (document.hidden) { if (queuePush.t) sendPush(); return; }
+  queuePush();
+  if (!S.overlay && S.tab === 'today') renderView();
 });
+window.addEventListener('online', queuePush);
 
 /* ───────────────────────── background ticks ───────────────────────── */
 
@@ -979,6 +1067,7 @@ setInterval(() => {
   if (left != null && left <= 0 && !waterAlerted) {
     waterAlerted = true;
     if (S.sound) sfx.alert();
+    if (S.buzz) buzz('alert');
     toast('💧 물을 연 지 1시간이 지났어요');
     if (!S.overlay && (S.tab === 'today' || S.tab === 'care')) renderView();
   }
@@ -988,13 +1077,13 @@ setInterval(() => {
   // a gentle chime when something with a clock time becomes due (only while the app is open)
   const now = nowMins();
   const done = doneMap();
-  for (const it of items()) {
-    if (!it.t || it.follows || it.between) continue;
+  for (const it of clockItems()) {
     const key = todayKey() + it.id;
     const late = now - toMins(it.t);
     if (late >= 0 && late < 3 && !done[it.id] && !reminded.has(key)) {
       reminded.add(key);
       if (S.sound) sfx.alert();
+      if (S.buzz) buzz('alert');
       toast(`⏰ ${fmtTime(it.t)} · ${itemTitle(it)}`);
     }
   }
@@ -1017,4 +1106,12 @@ window.addEventListener('hashchange', () => {
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is optional */ });
+  // Is there a push server? Then the 알림 setting is shown, and the server is brought up to date.
+  pushReady().then((ok) => {
+    if (ok !== S.pushOk) {
+      S.pushOk = ok;
+      if (S.overlay === 'settings') keepScroll(openSettings);
+    }
+    if (ok) queuePush();
+  });
 }

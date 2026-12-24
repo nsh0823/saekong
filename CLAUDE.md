@@ -45,6 +45,9 @@ matters more than features.
   script. The app never calls Typecast: never put the key in a file the browser loads.
 - Beeps are made with Web Audio in `js/player.js` (`sfx`). A step plays its beep first and
   its sentence a moment later (`CUE_GAP`).
+- Vibration (`buzz` in `js/player.js`) uses the same cue names as `sfx`. It keeps going when
+  the sound is muted, so the exercise can be followed in a quiet room. Android only: see
+  "Known limits".
 
 ## Design
 
@@ -61,9 +64,15 @@ matters more than features.
 
 ## Code
 
-No build step, no dependencies, no backend. Plain HTML, CSS and ES modules; all state is in
+No build step, no dependencies. Plain HTML, CSS and ES modules; all state is in
 `localStorage` under the `sk:` prefix. The only script that is run by hand is the voice
 recorder, and only when a spoken sentence changes.
+
+The one piece of backend is `api/push.js`, a single Vercel Function that sends the push
+reminders. It is optional (without its environment variables the app hides the 알림 setting)
+and it writes no wording of its own: the phone sends each notification's two lines, built in
+`js/app.js` (`pushState`) from the schedule row on screen, so the content rules apply there as
+to any screen text. Its keys live only in Vercel's environment variables and `.env.local`.
 
 | File | What it holds |
 |---|---|
@@ -71,11 +80,15 @@ recorder, and only when a spoken sentence changes.
 | `js/app.js` | Schedule, medicines, exercises, all screen wording, screens, actions |
 | `js/say.js` | Every spoken sentence |
 | `js/art.js` | Mascot and every picture, as inline SVG strings |
-| `js/player.js` | Beeps (Web Audio), playback of the recorded voice, the step timer |
+| `js/player.js` | Beeps (Web Audio), vibration, playback of the recorded voice, the step timer |
+| `js/push.js` | Push plumbing on the phone: permission, the push address, telling the server |
+| `api/push.js` | Push server (Vercel Function): stores each phone's times and ticks, sends what is due when the scheduler calls it |
+| `tools/make-push-keys.mjs` | Prints the keys the push server needs (run once; see README, "Push reminders") |
+| `tools/dev-server.mjs` | Runs the app locally together with `api/push.js` (developer tool, Node 22+) |
 | `audio/voice/` | Recorded sentences (MP3) and `index.json`; written by the script below |
 | `tools/make-voice.mjs` | Records the sentences in `js/say.js` with Typecast (developer tool, Node 18+) |
 | `css/app.css` | All styles and the exercise animations |
-| `sw.js` | Offline cache, network-first. Bump `CACHE` when files are added |
+| `sw.js` | Offline cache, network-first; shows a push reminder and opens the app when it is tapped. Bump `CACHE` when files are added |
 | `manifest.webmanifest`, `icons/` | Install metadata. PNG icons are rendered from `icons/icon.svg` |
 | `docs/` | Handout photos, transcription, content sources and open questions |
 
@@ -85,14 +98,22 @@ Run it locally (a service worker needs http, not `file://`):
 python3 -m http.server 8765
 ```
 
-then open http://127.0.0.1:8765. There are no automated tests. After a change, open every tab
+then open http://127.0.0.1:8765. To try push reminders as well, run
+`node tools/dev-server.mjs` instead: it serves the same files and answers `/api/push`.
+There are no automated tests. After a change, open every tab
 at phone width, run each exercise through to its finish screen, and check the browser console
 is clean. Say plainly what was and was not checked — sound and speech can only be checked by ear.
 
 Deployment is on Vercel as a static site: no framework, no build command, output directory is
-the repository root.
+the repository root. Vercel turns `api/push.js` into a function by itself.
 
 ## Known limits
 
-- Reminder chimes only play while the app is open; there is no push server.
+- Reminder chimes only play while the app is open. Push reminders (시간 알림) reach a closed
+  app, but only after the setup in README "Push reminders", only if a scheduler calls the tick
+  every minute, and never guaranteed: a phone can delay or drop a push. Keep the on-screen
+  advice to set a phone alarm for medicine times. On an iPhone push needs the app on the Home
+  Screen.
+- No vibration on iPhone: Safari has no Vibration API, and since iOS 26.5 a page can no longer
+  trigger the system haptic from script. The 진동 setting is hidden where it cannot work.
 - Open questions that only the ward can answer are listed in `docs/content-sources.md`.

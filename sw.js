@@ -1,7 +1,7 @@
 // Service worker: makes the app open without internet once it has been loaded.
 // Network first (so updates show up straight away), saved copy when offline.
 
-const CACHE = 'saekong-v4';
+const CACHE = 'saekong-v5';
 const SHELL = [
   './',
   'index.html',
@@ -9,6 +9,7 @@ const SHELL = [
   'js/app.js',
   'js/art.js',
   'js/player.js',
+  'js/push.js',
   'js/say.js',
   'manifest.webmanifest',
   'icons/icon.svg',
@@ -55,7 +56,9 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/api/')) return; // the push server is never answered from the saved copy
   event.respondWith(
     fetch(req)
       .then((res) => {
@@ -66,5 +69,41 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html')))
+  );
+});
+
+// A reminder from the server (api/push.js). The words are in the message itself: the server got
+// them from the app, which builds them from the schedule on screen. A notification is always
+// shown — phones take the push address away from an app that receives a push and shows nothing.
+self.addEventListener('push', (event) => {
+  let n = null;
+  try { n = event.data.json().notification; } catch { /* not a message of ours */ }
+  if (!n || !n.title) n = { title: '새콩이', body: '오늘 일정을 확인해요' };
+  event.waitUntil(
+    self.registration.showNotification(n.title, {
+      body: n.body || '',
+      tag: n.tag,
+      renotify: !!n.tag, // the same row tomorrow replaces today's leftover notification, and still alerts
+      lang: 'ko',
+      icon: 'icons/icon-192.png',
+      data: { url: n.navigate },
+    })
+  );
+});
+
+// Tapping a reminder opens the app on today's list (or brings it forward if it is already open).
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const scope = self.registration.scope;
+  let url = scope + '#today';
+  try {
+    const asked = new URL(event.notification.data?.url, scope);
+    if (asked.href.startsWith(scope)) url = asked.href;
+  } catch { /* keep today's list */ }
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url.startsWith(scope));
+      return open ? open.focus() : self.clients.openWindow(url);
+    })
   );
 });

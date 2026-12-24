@@ -73,6 +73,34 @@ export const sfx = {
   alert: () => { tone(784, 784, 0.18); tone(1047, 1047, 0.3, 0.22); },
 };
 
+/* ───────── vibration ───────── */
+
+// Uses the Vibration API, which Android browsers have. iPhone has no such API, and Safari no
+// longer lets a page trigger its haptics from script, so on iPhone `canBuzz` is false and
+// buzz() does nothing. The names match `sfx`, so a step's cue can be heard and felt alike.
+// Breathing in is one pulse and breathing out is two, so they can be told apart with eyes closed.
+export const canBuzz = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+
+const BUZZ = {
+  in: 70,
+  out: [40, 80, 40],
+  cough: 150,
+  tick: 20,
+  soft: 30,
+  check: [20, 50, 20],
+  done: [50, 70, 50, 70, 150],
+  alert: [200, 120, 200],
+};
+
+/** Vibrate with one of the patterns above (milliseconds: on, off, on …). */
+export function buzz(kind) {
+  if (!canBuzz || !BUZZ[kind]) return;
+  // Browsers refuse (and log an error) until the page has been tapped once — a reminder can
+  // come due before that, so check first.
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  try { navigator.vibrate(BUZZ[kind]); } catch { /* vibration is optional */ }
+}
+
 /* ───────── spoken instructions ───────── */
 
 // Spoken instructions are ALWAYS Korean. Each sentence in say.js has a recording made with
