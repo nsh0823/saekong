@@ -70,7 +70,10 @@ async function post(body) {
     body: JSON.stringify(body),
     keepalive: true, // still goes out if the app is closed right after a tick
   });
-  if (!res.ok) throw new Error(`push server: ${res.status}`);
+  if (!res.ok) {
+    const out = await res.json().catch(() => ({}));
+    throw Object.assign(new Error('push server'), { why: `save:${res.status}${out.what ? ` ${out.what}` : ''}` });
+  }
   return res.json();
 }
 
@@ -78,20 +81,27 @@ async function post(body) {
  * Switches reminders on. Must be called straight from a tap: the browser only asks the user
  * for permission then. `state` is what the server should know ({ tz, items, day, done });
  * `hello` is a first notification, sent at once so the user sees that it works.
- * Answers 'on', 'denied' (the user or the phone said no) or 'failed'.
+ * Answers 'on', 'denied' (the user or the phone said no), or 'failed' followed by where it
+ * stopped, for whoever looks after the app:
+ *   failed ask             the browser could not ask for permission
+ *   failed key             no public key from the server
+ *   failed sub <Error>     the browser could not get a push address
+ *   failed save:<status>   the server did not accept the phone (400 says which part)
+ *   failed send:<status>   the push service refused the first notification
  */
 export async function pushOn(state, hello) {
   if (!canPush) return 'failed';
   let perm;
-  try { perm = await Notification.requestPermission(); } catch { return 'failed'; }
+  try { perm = await Notification.requestPermission(); } catch { return 'failed ask'; }
   if (perm !== 'granted') return 'denied';
+  if (!savedKey() && !(await pushReady())) return 'failed key';
+  let sub;
+  try { sub = await subscription(); } catch (err) { return `failed sub ${err?.name || ''}`.trim(); }
   try {
-    if (!savedKey() && !(await pushReady())) return 'failed';
-    const sub = await subscription();
     const out = await post({ sub: sub.toJSON(), ...state, hello });
-    return out.sent === false ? 'failed' : 'on';
-  } catch {
-    return 'failed';
+    return out.sent === false ? `failed send:${out.status}` : 'on';
+  } catch (err) {
+    return `failed ${err?.why || 'save'}`;
   }
 }
 

@@ -170,9 +170,21 @@ function checkItems(items) {
 
 async function save(req, body) {
   const { sub, tz, items, day, done, hello } = body || {};
-  if (!sub || !checkSub(sub) || !checkZone(tz) || !checkItems(items) || !isDay(day)
-    || !Array.isArray(done) || done.length > MAX_ITEMS || !done.every(isId)) return [400, { error: 'bad request' }];
-  if (hello && !(isLine(hello.title) && hello.title && isLine(hello.body ?? ''))) return [400, { error: 'bad request' }];
+  // `what` names the part that was refused, so a phone that cannot switch reminders on can say why
+  const bad = (what) => {
+    console.error(`save refused: ${what}`);
+    return [400, { error: 'bad request', what }];
+  };
+  if (!sub || typeof sub.endpoint !== 'string' || !sub.keys) return bad('sub');
+  if (!checkSub(sub)) {
+    let host = '?';
+    try { host = new URL(sub.endpoint).host; } catch { /* not an address */ }
+    return bad(`address ${host}`.slice(0, 80));
+  }
+  if (!checkZone(tz)) return bad('zone');
+  if (!checkItems(items)) return bad('items');
+  if (!isDay(day) || !Array.isArray(done) || done.length > MAX_ITEMS || !done.every(isId)) return bad('done');
+  if (hello && !(isLine(hello.title) && hello.title && isLine(hello.body ?? ''))) return bad('hello');
 
   // where the notification opens: the address the phone is using this app at
   let app;
@@ -192,7 +204,13 @@ async function save(req, body) {
 
   if (!hello) return [200, { ok: true }];
   const status = await send(rec, { title: hello.title, body: hello.body ?? '', tag: 'hello' });
-  return [200, { ok: true, sent: status >= 200 && status < 300, status }];
+  const sent = status >= 200 && status < 300;
+  if (!sent) {
+    // the phone shows the switch as off, so it must not stay on the list
+    console.error(`first notification refused: status ${status} from ${new URL(sub.endpoint).host}`);
+    await redis(['HDEL', SUBS, id]);
+  }
+  return [200, { ok: true, sent, status }];
 }
 
 async function forget(body) {

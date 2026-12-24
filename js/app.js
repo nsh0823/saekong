@@ -42,6 +42,7 @@ const S = {
   buzz: store.get('buzz', true), // vibration cues (only phones whose browser can vibrate)
   push: store.get('push', false), // reminders while the app is closed (js/push.js); off until the user switches it on
   pushOk: pushKnown(), // is there a push server behind this copy of the app? (asked again at start)
+  pushWhy: '', // where switching reminders on last stopped, if it failed (shown small in Settings)
   tab: 'today',
   medTab: 'pill', // which half of the 약 tab is showing: 'pill' or 'rinse'
   overlay: null,
@@ -906,6 +907,7 @@ function pushSection() {
             <button class="switch ${S.push ? 'on' : ''}" role="switch" aria-checked="${S.push}" data-act="push"><i></i></button></li>
         </ul>
         ${pushDenied() ? `<p class="note">알림이 막혀 있어요. 휴대폰 설정에서 새콩이 알림을 허용해 주세요.</p>` : ''}
+        ${S.pushWhy ? `<p class="note">알림을 켜지 못했어요. 잠시 뒤에 다시 해 봐요. (${S.pushWhy})</p>` : ''}
         <p class="note">알림은 늦거나 안 올 수도 있어요. 약 시간은 휴대폰 알람도 같이 맞춰 두세요.</p>
         <p class="note">알림을 켜면 일정 시간과 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>`;
 }
@@ -998,9 +1000,11 @@ const actions = {
     const res = await pushOn(pushState(), HELLO);
     S.push = res === 'on';
     store.set('push', S.push);
+    // where it stopped stays on the settings screen, so it can be read out to whoever looks after the app
+    S.pushWhy = res.startsWith('failed') ? res.slice(7) || '?' : '';
     if (S.overlay === 'settings') keepScroll(openSettings);
     if (res === 'denied') toast('알림이 허용되지 않았어요');
-    else if (res === 'failed') toast('지금은 알림을 켤 수 없어요. 잠시 뒤에 다시 해 봐요');
+    else if (S.pushWhy) toast('지금은 알림을 켤 수 없어요. 잠시 뒤에 다시 해 봐요');
   },
   'item-on'(el) {
     const cfg = store.get('sched', {});
