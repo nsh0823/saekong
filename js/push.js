@@ -87,7 +87,7 @@ async function post(body) {
  *   failed key             no public key from the server
  *   failed sub <Error>     the browser could not get a push address
  *   failed save:<status>   the server did not accept the phone (400 says which part)
- *   failed send:<status>   the push service refused the first notification
+ *   failed send:<status>   the push service refused the first notification (with its reason)
  */
 export async function pushOn(state, hello) {
   if (!canPush) return 'failed';
@@ -99,7 +99,7 @@ export async function pushOn(state, hello) {
   try { sub = await subscription(); } catch (err) { return `failed sub ${err?.name || ''}`.trim(); }
   try {
     const out = await post({ sub: sub.toJSON(), ...state, hello });
-    return out.sent === false ? `failed send:${out.status}` : 'on';
+    return out.sent === false ? `failed send:${out.status} ${out.reason || ''}`.trim() : 'on';
   } catch (err) {
     return `failed ${err?.why || 'save'}`;
   }

@@ -111,7 +111,8 @@ function encrypt(sub, text) {
 }
 
 /**
- * Sends one notification and returns the push service's HTTP status (0 if it could not be reached).
+ * Sends one notification and returns the push service's answer: its HTTP status (0 if it could
+ * not be reached) and, when it refused, the reason it gave.
  * The message is in the "declarative" form, which an iPhone can show by itself; other browsers
  * hand the same JSON to sw.js, which shows it.
  */
@@ -133,9 +134,15 @@ async function send(rec, { title, body, tag }) {
       },
       body: encrypt(rec.sub, message),
     });
-    return res.status;
+    let reason = '';
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      try { reason = String(JSON.parse(text).reason || ''); } catch { reason = text; }
+      reason = reason.replace(/[^A-Za-z0-9 _.:-]/g, ' ').trim().slice(0, 60);
+    }
+    return { status: res.status, reason };
   } catch {
-    return 0;
+    return { status: 0, reason: 'unreachable' };
   }
 }
 
@@ -203,14 +210,14 @@ async function save(req, body) {
   await redis(['HSET', SUBS, id, JSON.stringify(rec)], ['SET', doneKey(id, day), JSON.stringify(done), 'EX', KEEP]);
 
   if (!hello) return [200, { ok: true }];
-  const status = await send(rec, { title: hello.title, body: hello.body ?? '', tag: 'hello' });
+  const { status, reason } = await send(rec, { title: hello.title, body: hello.body ?? '', tag: 'hello' });
   const sent = status >= 200 && status < 300;
   if (!sent) {
     // the phone shows the switch as off, so it must not stay on the list
-    console.error(`first notification refused: status ${status} from ${new URL(sub.endpoint).host}`);
+    console.error(`first notification refused: status ${status} ${reason} from ${new URL(sub.endpoint).host}`);
     await redis(['HDEL', SUBS, id]);
   }
-  return [200, { ok: true, sent, status }];
+  return [200, { ok: true, sent, status, reason }];
 }
 
 async function forget(body) {
@@ -250,7 +257,7 @@ async function tickOne(id, rec, at, tally) {
     const key = sentKey(id, it.day, it.id);
     const [claimed] = await redis(['SET', key, '1', 'NX', 'EX', KEEP]);
     if (claimed !== 'OK') continue; // already sent today
-    const status = await send(rec, { title: it.title, body: it.body, tag: it.id });
+    const { status, reason } = await send(rec, { title: it.title, body: it.body, tag: it.id });
     if (status === 404 || status === 410) {
       // the phone's push address no longer exists (app removed, or notifications switched off)
       await redis(['HDEL', SUBS, id], ['DEL', key]);
@@ -261,7 +268,7 @@ async function tickOne(id, rec, at, tally) {
     else {
       await redis(['DEL', key]); // try again on the next tick, while it is still within LATE_MIN
       tally.failed += 1;
-      console.error(`push failed: status ${status}, item ${it.id}`);
+      console.error(`push failed: status ${status} ${reason}, item ${it.id}`);
     }
   }
 }
