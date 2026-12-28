@@ -2,14 +2,15 @@
 
 A small installable web app (PWA) that helps a patient recover after a kidney transplant.
 
-- **오늘** — today's medicines, mouth rinses and meals as a checklist, plus a 1-hour water timer
+- **오늘** — today's medicines, mouth rinses and meals as a checklist, plus a 1-hour water timer and a jug that fills up with each 330ml bottle, towards 1.5–2 L a day
+- **기록** (from 오늘) — what was ticked each day and when, water drunk and breathing sets; kept only on the phone
 - **운동** — guided deep breathing, coughing and inspirometer practice, drawn in the posture the handout describes, with animation, countdown, beeps, vibration (Android) and a recorded Korean voice
 - **약** — one card per medicine and rinse, with a photo of each and rinse timers
 - **음식** — the low-microbial diet in pictures
 - **생활** — mask, hand washing, visitors, water
 
 Korean only. Works offline once opened. Nothing leaves the phone, unless 시간 알림 (push
-reminders) is switched on: then the schedule times and today's ticks are kept on the app's
+reminders) is switched on: then the schedule times, the water timer's times and today's ticks are kept on the app's
 push server (see [Push reminders](#push-reminders)).
 
 ## Run locally
@@ -44,7 +45,8 @@ Optional. Without the setup below the app works as before and the 알림 setting
 
 A reminder is a notification at each clock time on the schedule, sent while the app is closed.
 `api/push.js` is the whole server: one Vercel Function, no dependencies. A phone that switches
-시간 알림 on gives it a push address, its schedule times and what is ticked today; the server
+시간 알림 on gives it a push address, its schedule times, the open water bottle's
+two alert times and what is ticked today; the server
 sends nothing for a row that is already ticked. No name or account is stored.
 
 Setup, once:

@@ -3,8 +3,49 @@
 let ctx = null;
 let out = null; // everything the app plays goes through this one volume node
 
-/** Must be called from a tap (browsers only allow sound after a user gesture). */
-export function initAudio() {
+// iPhone treats a page whose audio is running as a media player: it stops other music and shows
+// the app as playing, even while it is silent. So the audio only runs while there is something
+// to hear, and is put to sleep a moment later. Two kinds of session:
+//   'playback'  exercises and reminders: heard even with the ring/silent switch on silent
+//   'ambient'   the small sound of a tap: mixes with other music and follows the silent switch
+let held = false; // an exercise is on: stay awake between its steps
+let busyUntil = 0;
+let sleepTimer = null;
+
+function session(type) {
+  try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch { /* older Safari */ }
+}
+
+/** Keeps the audio awake for `sec` more seconds, then lets it sleep (unless it is held). */
+function awake(sec) {
+  busyUntil = Math.max(busyUntil, performance.now() + sec * 1000);
+  clearTimeout(sleepTimer);
+  if (held) return;
+  sleepTimer = setTimeout(() => {
+    if (playing || pending) awake(0.5); // a sentence is being said, or is still loading
+    else quietAudio();
+  }, busyUntil - performance.now());
+}
+
+/** Puts the audio to sleep now. The next sound wakes it again. */
+export function quietAudio() {
+  clearTimeout(sleepTimer);
+  busyUntil = 0;
+  if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+  if (!held) session('ambient');
+}
+
+/** An exercise starts (true) or is over (false). */
+export function holdAudio(on) {
+  held = on;
+  if (on) { clearTimeout(sleepTimer); session('playback'); } else awake(1.5);
+}
+
+/**
+ * Must be called from a tap (browsers only allow sound after a user gesture).
+ * `loud`: what follows should be heard with the silent switch on, too.
+ */
+export function initAudio(loud = false) {
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -12,10 +53,9 @@ export function initAudio() {
       ctx = new AC();
       out = ctx.createGain();
       out.connect(ctx.destination);
-      // iPhone: count the guide as media playback, so the ring/silent switch does not
-      // silence the beeps and the voice. The 🔊 button in the exercise is the mute.
-      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
     }
+    session(held || loud ? 'playback' : 'ambient');
+    awake(1.5);
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
   } catch {
     /* sound is optional */
@@ -39,6 +79,7 @@ function running() {
 /* ───────── beeps ───────── */
 
 function tone(from, to, dur, delay = 0, vol = 0.22) {
+  awake(delay + dur + 1);
   const play = () => {
     const t = ctx.currentTime + delay;
     const env = ctx.createGain();
@@ -70,7 +111,7 @@ export const sfx = {
   tick: () => tone(988, 988, 0.08, 0, 0.13), // countdown: 3, 2, 1
   soft: () => tone(659, 659, 0.28, 0, 0.16), // a new step
   done: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, i === 3 ? 0.5 : 0.24, i * 0.14)),
-  alert: () => { tone(784, 784, 0.18); tone(1047, 1047, 0.3, 0.22); },
+  alert: () => { session('playback'); tone(784, 784, 0.18); tone(1047, 1047, 0.3, 0.22); },
 };
 
 /* ───────── vibration ───────── */
@@ -181,15 +222,19 @@ function deviceSpeak(text) {
 let speakId = 0; // goes up whenever speech is replaced or stopped
 let playing = null; // { src, gain } of the recording that is sounding
 let speakTimer = null;
+let pending = 0; // the speakId of a sentence that is still loading
 
 /** Speak a Korean sentence from say.js, `delay` seconds from now. Replaces whatever is being said. */
 export function speak(text, delay = 0) {
   stopSpeak();
   if (!text) return;
   const id = speakId;
+  pending = id;
+  awake(delay + 1);
   const due = performance.now() + delay * 1000;
   Promise.all([clip(text), running()]).then(([rec, ok]) => {
     if (id !== speakId) return;
+    pending = 0;
     const wait = Math.max(0, due - performance.now()) / 1000;
     if (rec && ok) {
       const src = ctx.createBufferSource();
@@ -207,6 +252,7 @@ export function speak(text, delay = 0) {
 }
 
 export function stopSpeak() {
+  pending = 0;
   speakId += 1;
   clearTimeout(speakTimer);
   if (playing) {

@@ -9,13 +9,15 @@
 //   POST   /api/push  { sub, tz, items, day, done, hello? }
 //                                        → saves the phone's push address, its schedule times and
 //                                          what is ticked today. Sent again whenever one changes.
+//                                          An item with `on` (a date) is for that day only, and
+//                                          `late` is how many minutes late it may still be sent.
 //   DELETE /api/push  { endpoint }       → forgets the phone
 //   GET    /api/push  + "Authorization: Bearer <CRON_SECRET>"
 //                                        → the tick: sends what has just become due. A scheduler
 //                                          must call this once a minute (see README, "Push").
 //
 // What is stored (Upstash Redis, over its REST API): per phone, the push address and keys, the
-// time zone, and for each timed row its id, time and the two lines of the notification; per day,
+// time zone, and for each timed row (and the open water bottle's two alerts) its id, time and the two lines of the notification; per day,
 // which rows are ticked and which reminders were sent (kept 3 days). No name, no account.
 //
 // Environment: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (node tools/make-push-keys.mjs), CRON_SECRET,
@@ -116,7 +118,7 @@ function encrypt(sub, text) {
  * The message is in the "declarative" form, which an iPhone can show by itself; other browsers
  * hand the same JSON to sw.js, which shows it.
  */
-async function send(rec, { title, body, tag }) {
+async function send(rec, { title, body, tag, ttl = PUSH_TTL }) {
   const message = JSON.stringify({
     web_push: 8030,
     notification: { title, body, tag, lang: 'ko', navigate: `${rec.app}/#today` },
@@ -128,7 +130,7 @@ async function send(rec, { title, body, tag }) {
         Authorization: vapid(rec.sub.endpoint, env().subject || rec.app),
         'Content-Encoding': 'aes128gcm',
         'Content-Type': 'application/octet-stream',
-        TTL: String(PUSH_TTL),
+        TTL: String(ttl),
         Urgency: 'high',
         // No Topic header: Apple's push service refuses one that is not valid Base64 ('hello' and
         // 'bfast' are not), and it is not needed. The notification's `tag` already makes a newer
@@ -172,7 +174,9 @@ function checkZone(tz) {
 
 function checkItems(items) {
   return Array.isArray(items) && items.length <= MAX_ITEMS && items.every((it) =>
-    it && isId(it.id) && typeof it.t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(it.t) && isLine(it.title) && it.title && isLine(it.body ?? ''));
+    it && isId(it.id) && typeof it.t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(it.t) && isLine(it.title) && it.title && isLine(it.body ?? '')
+    && (it.on === undefined || isDay(it.on))
+    && (it.late === undefined || (Number.isInteger(it.late) && it.late >= 1 && it.late <= LATE_MIN)));
 }
 
 /* ───────── the three jobs ───────── */
@@ -207,7 +211,7 @@ async function save(req, body) {
     sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
     tz,
     app,
-    items: items.map((it) => ({ id: it.id, t: it.t, title: it.title, body: it.body ?? '' })),
+    items: items.map((it) => ({ id: it.id, t: it.t, title: it.title, body: it.body ?? '', on: it.on, late: it.late })),
   };
   await redis(['HSET', SUBS, id, JSON.stringify(rec)], ['SET', doneKey(id, day), JSON.stringify(done), 'EX', KEEP]);
 
@@ -243,9 +247,10 @@ async function tickOne(id, rec, at, tally) {
   const due = [];
   for (const it of rec.items) {
     const late = (now.mins - toMins(it.t) + 1440) % 1440;
-    if (late >= LATE_MIN) continue;
+    if (late >= (it.late ?? LATE_MIN)) continue;
     // a time just before midnight can come due just after it: that reminder belongs to yesterday
     const day = late > now.mins ? localNow(rec.tz, new Date(at.getTime() - 24 * 60 * 60 * 1000)).day : now.day;
+    if (it.on && it.on !== day) continue; // for one day only (the water timer)
     due.push({ ...it, day });
   }
   if (!due.length) return;
@@ -259,7 +264,7 @@ async function tickOne(id, rec, at, tally) {
     const key = sentKey(id, it.day, it.id);
     const [claimed] = await redis(['SET', key, '1', 'NX', 'EX', KEEP]);
     if (claimed !== 'OK') continue; // already sent today
-    const { status, reason } = await send(rec, { title: it.title, body: it.body, tag: it.id });
+    const { status, reason } = await send(rec, { title: it.title, body: it.body, tag: it.id, ttl: it.late ? it.late * 60 : PUSH_TTL });
     if (status === 404 || status === 410) {
       // the phone's push address no longer exists (app removed, or notifications switched off)
       await redis(['HDEL', SUBS, id], ['DEL', key]);

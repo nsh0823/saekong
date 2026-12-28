@@ -34,7 +34,6 @@ Last checked against the five photos, sentence by sentence (screen text and `js/
 | 💡 "저균식이란?" (음식) | Sheet 1, first sentence and "저균식 주의사항" first line |
 | 💡 "격리요법이란?" (생활) | Sheet 4, "1. 격리요법이란?" |
 | 생활: reasons added to the cards — 상기도 감염이 가장 흔해서 마스크, 면회 제한의 이유, 병원에서는 각별히 조심, 헥사메딘 가글의 목적 | Sheet 4, "2. 방법" (환자, 보호자) and "3. 기타" |
-| 오늘: "한 시간에 10회 이상" on the breathing card | Sheet 5, same sentence as the quote on the 운동 tab |
 
 Not in the app, on purpose, because it is for a patient who has already had the operation:
 
@@ -59,6 +58,9 @@ Two rows have no printed clock time, so the app does not invent one:
 | What the app says | Source | Why it is there |
 |---|---|---|
 | The inspirometer is something you breathe **in** from, to lift the **ball** ("부는 것이 아니라… 공을 올리는 것") | Seoul National University Hospital surgery guides: [식도 수술 환자의 수술 안내문](https://www.snuh.org/board/B016/view.do?bbs_no=3587&searchKey=all&searchWord=&pageIndex=1), [폐 수술 환자의 수술 안내문](https://cancer.snuh.org/board/B016/view.do?bbs_no=3604&searchKey=&searchWord=&pageIndex=1), [비디오 흉강경수술 안내문](https://cancer.snuh.org/board/B016/view.do?bbs_no=3586&searchKey=&searchWord=&pageIndex=1) | Same hospital; confirms the device has a ball and is used by inhaling |
+| 오늘 / 생활: "하루 목표 1.5~2L", counted in 330ml bottles (`WATER_GOAL`, `BOTTLE_ML` in `js/app.js`) | **Told to us by the user (2026-12-28)** for this patient; not on any of the five sheets. Compared with [Cleveland Clinic](https://health.clevelandclinic.org/kidney-transplant-recovery) (typically 2 litres a day) and [Imperial College Healthcare NHS](https://imperial.nhs.uk/our-services/kidney-and-transplant/kidney-and-pancreas-transplantation/kidney-transplantation/living-with-a-transplant) (at least 3 litres early on, later 2, then 1.5), both read only as search summaries. They differ by hospital and by time since surgery, so neither replaces the ward's own number — see Open question 10 | The user asked for a daily water total. Sheet 1 says "300cc 생수" for the bottle in hospital; the patient's bottle is 330ml, so the app counts 330 |
+| "반만 마시고 버렸어요" adds 165ml (`HALF_ML`) | Half of the 330ml bottle: arithmetic, an estimate by eye | Added at the user's request (2026-12-28), so water drunk from a bottle that is thrown away is still counted |
+| "목표를 다 채웠어요. 더 마셔도 되는지는 간호사에게 물어봐요" (from 2 L) | Deferring to the care team; no source sets what to do above 2 L | The app does not call 2 L a limit, and does not urge the patient past it |
 | "어지러우면 멈추고 쉬어요" on the exercise tab | [Kaiser Permanente — Using a manual incentive spirometer](https://healthy.kaiserpermanente.org/health-wellness/health-encyclopedia/he.abj5949): "If you feel dizzy or like you're going to pass out, stop the exercise and rest." | General safety line; the handouts do not cover it |
 
 ### Medicine photos
@@ -158,6 +160,8 @@ above sets them. The app says so on the exercise start screens.
 | Inspirometer session ends when the patient presses 끝내기 (hard stop at 30) | `SPIRO_MAX` | Handout gives no number of repeats |
 | "Do this now" window: from 15 minutes before to 90 minutes after a time | `allItems()` | Decides only which card is shown first |
 | Push reminder wording: "오전 10시 · 면역억제제" and, under it, "빈속에 · 아침 약" | `pushState` in `js/app.js` | No new content: the time, name and line of the schedule row already on screen (rows in section 1). One per row that has a clock time, the same rows as the in-app chime; none for a row that is ticked or switched off |
+| 기록 screen: ticks with the time they were tapped, water, breathing sets | `openRecord` in `js/app.js` | No new content: it lists what the app already kept for that day. It says "체크 안 한 일정", never that something was not taken. Past days use today's schedule times |
+| Water alerts: about 10 minutes before the hour is up, and when it is up (in the app, and as a push) | `WATER_WARN_MS`, `WATER_SAY`, `waterPush` in `js/app.js` | The hour is Sheets 1 and 3 ("개봉 후 1시간 이내"). The 10 minutes is our choice of warning time. No "time to drink" reminder: nothing says how to spread the water over the day |
 | Push reminder timing: sent at the row's time, up to 30 minutes late if the scheduler was late; kept 1 hour for a phone that is offline | `LATE_MIN`, `PUSH_TTL` in `api/push.js` | Delivery only. A push can be late or lost, so the settings screen keeps the advice to set a phone alarm for medicine times |
 | First notification when 시간 알림 is switched on ("알림이 켜졌어요. 일정 시간에 알려 드릴게요.") and the settings notes about push | `HELLO`, `pushSection` in `js/app.js` | Interface only |
 | The question shown once when the installed app is opened ("시간에 맞춰 알려 드릴까요?") | `askPush` in `js/app.js` | Interface only. Shown only from the Home Screen, only while the phone has not been asked, and not again after either answer |
@@ -191,3 +195,11 @@ above sets them. The app says so on the exercise start screens.
    product and the same strength (1 mg capsule, 500 mg tablet, 5 mg tablet)? Other strengths
    can look different. And which hexamedine product and strength is used: Sheet 2 says 0.1%,
    and the label in the supplied photo cannot be read.
+10. **Daily water.** Is 1.5~2L the ward's number for this patient, and does it change as
+    recovery goes on? Is 2L an upper limit? Does it include soup, milk and the water taken
+    with medicine? The app counts only 330ml bottles, whole or half.
+11. **Breathing exercise.** How many days after surgery should it go on? Sheet 5 gives no end.
+    On the user's decision (2026-12-28, about 4 days after surgery) its card was taken off the
+    오늘 tab; the exercise is still on the 운동 tab.
+12. **Spreading the water.** Should the patient drink evenly through the day, or stop at some
+    hour in the evening? The app gives no reminder to drink until the ward says.

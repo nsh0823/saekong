@@ -241,6 +241,55 @@ export function medArt(kind) {
   }
 }
 
+/** Where the surface is in the jug's drawing: 190 is the floor, 30 the brim (a little above the top line). */
+export const waterY = (ml, goal) => Math.round(190 - 160 * Math.min(ml / (goal[1] * 1.1), 1));
+
+/**
+ * The day's water: a jug with 새콩이 floating in it and a line at each end of the daily goal.
+ * `ml`: how much is in it. The empty shapes (wt-sim…, wt-stream, wt-bottle …) belong to the
+ * pouring animation in water.js, which fills them in while it runs.
+ */
+export function waterTank(ml, { goal }) {
+  const y = (v) => waterY(v, goal);
+  const wave = (cls, fill) =>
+    `<path class="wt-wave ${cls}" d="M-140 0${'q17.5-5 35 0t35 0'.repeat(5)}V200H-140Z" fill="${fill}"/>`;
+  const mark = (v) =>
+    `<path d="M104 ${y(v)}h18" stroke="#2B78BD" stroke-width="3" stroke-linecap="round"/>` +
+    `<text x="128" y="${y(v) + 5}" font-size="15" font-weight="800" fill="#2B78BD">${v / 1000}L</text>`;
+  const BOTTLE = 'M0-4H9C14-4 14-12 21-12H52Q56-12 56-8V8Q56 12 52 12H21C14 12 14 4 9 4H0Z';
+  return `<svg viewBox="0 0 160 204" role="img" aria-label="${ml}ml">
+    <defs>
+      <clipPath id="wt-clip"><path d="M12 -40H116V174Q116 192 98 192H30Q12 192 12 174Z"/></clipPath>
+      <clipPath id="wt-bclip"><path d="${BOTTLE}"/></clipPath>
+      <linearGradient id="wt-water" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="0" y2="192"><stop offset="0" stop-color="#8CCBFA"/><stop offset="1" stop-color="#5AA6EC"/></linearGradient>
+      <linearGradient id="wt-water2" gradientUnits="userSpaceOnUse" x1="0" y1="${20 - y(ml)}" x2="0" y2="${192 - y(ml)}"><stop offset="0" stop-color="#8CCBFA"/><stop offset="1" stop-color="#5AA6EC"/></linearGradient>
+      <linearGradient id="wt-fall" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#6DB3F0"/><stop offset=".5" stop-color="#B4DCFC"/><stop offset="1" stop-color="#5AA6EC"/></linearGradient>
+    </defs>
+    <path d="M12 14H116V174Q116 192 98 192H30Q12 192 12 174Z" fill="#F4FAFF"/>
+    <g clip-path="url(#wt-clip)">
+      <path class="wt-simback" fill="#B9DEFC"/>
+      <g class="wt-level" style="--y:${y(ml)}px">
+        ${ml ? wave('back', '#B9DEFC') : ''}
+        <g class="wt-rock"><g class="wt-bean"><g transform="translate(34 ${ml ? -46 : -58}) scale(.3)">${beanInner(ml >= goal[0] ? 'cheer' : 'happy')}</g></g></g>
+        ${ml ? wave('', 'url(#wt-water2)') : ''}
+      </g>
+      <path class="wt-stream" fill="url(#wt-fall)"/><path class="wt-glint" fill="#fff" fill-opacity=".8"/>
+      <path class="wt-simfront" fill="url(#wt-water)"/>
+      <path class="wt-shine" fill="none" stroke="#E3F3FF" stroke-width="1.6"/>
+      <g class="wt-bits"></g>
+    </g>
+    <path d="M12 14V174Q12 192 30 192H98Q116 192 116 174V14" fill="none" stroke="#A9CFEF" stroke-width="5" stroke-linecap="round"/>
+    <path d="M22 40V150" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".5"/>
+    ${goal.map(mark).join('')}
+    <g class="wt-bottle" style="opacity:0">
+      <path d="${BOTTLE}" fill="#F4FAFF"/>
+      <g clip-path="url(#wt-bclip)"><rect class="wt-inside" x="-20" y="12" width="100" height="50" fill="#8CC8F8"/></g>
+      <rect x="28" y="-12" width="14" height="24" fill="#5CCBA5" opacity=".75"/>
+      <path d="${BOTTLE}" fill="none" stroke="#7FB4E0" stroke-width="2.4" stroke-linejoin="round"/>
+    </g>
+  </svg>`;
+}
+
 /** App icon artwork (also used to generate the PNG icons). */
 export function iconArt() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#FFE3E8"/><g transform="translate(92 96) scale(1.72)">${beanInner('happy')}</g></svg>`;

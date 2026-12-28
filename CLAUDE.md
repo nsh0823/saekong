@@ -71,7 +71,7 @@ recorder, and only when a spoken sentence changes.
 The one piece of backend is `api/push.js`, a single Vercel Function that sends the push
 reminders. It is optional (without its environment variables the app hides the 알림 setting)
 and it writes no wording of its own: the phone sends each notification's two lines, built in
-`js/app.js` (`pushState`) from the schedule row on screen, so the content rules apply there as
+`js/app.js` (`pushState`) from the schedule row on screen or the water timer (`waterPush`), so the content rules apply there as
 to any screen text. Its keys live only in Vercel's environment variables and `.env.local`.
 
 | File | What it holds |
@@ -80,6 +80,7 @@ to any screen text. Its keys live only in Vercel's environment variables and `.e
 | `js/app.js` | Schedule, medicines, exercises, all screen wording, screens, actions |
 | `js/say.js` | Every spoken sentence |
 | `js/art.js` | Mascot and every picture, as inline SVG strings |
+| `js/water.js` | The pouring animation of the water card |
 | `js/player.js` | Beeps (Web Audio), vibration, playback of the recorded voice, the step timer |
 | `js/push.js` | Push plumbing on the phone: permission, the push address, telling the server |
 | `api/push.js` | Push server (Vercel Function): stores each phone's times and ticks, sends what is due when the scheduler calls it |

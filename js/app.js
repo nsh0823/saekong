@@ -4,8 +4,9 @@
 // (docs/handouts.md). Anything from another source is listed in docs/content-sources.md.
 // Do not add medical content from memory. See CLAUDE.md.
 
-import { bean, medArt, breathStage, spiroStage, gargleStage } from './art.js';
-import { Player, initAudio, sfx, speak, stopSpeak, loadVoice, buzz, canBuzz } from './player.js';
+import { bean, medArt, breathStage, spiroStage, gargleStage, waterTank } from './art.js';
+import { pourWater } from './water.js';
+import { Player, initAudio, sfx, speak, stopSpeak, loadVoice, buzz, canBuzz, holdAudio, quietAudio } from './player.js';
 import { SAY } from './say.js';
 import { canPush, needsInstall, installed, pushDenied, pushUnasked, pushKnown, pushReady, pushOn, pushOff, pushSync } from './push.js';
 
@@ -199,24 +200,98 @@ const roundsThisHour = () => exLog().rounds[pad(new Date().getHours())] || 0;
 const roundsToday = () => Object.values(exLog().rounds).reduce((a, b) => a + b, 0);
 
 const WATER_MS = 60 * 60 * 1000; // handout: bottled water within 1 hour of opening
+const WATER_WARN_MS = 10 * 60 * 1000; // how long before the hour is up the first alert comes; not from a handout
+const WATER_SAY = {
+  soon: '💧 연 물을 마실 시간이 10분쯤 남았어요',
+  rule: '생수는 연 뒤 1시간 안에 마셔요',
+  end: '💧 물을 연 지 1시간이 지났어요',
+  log: '다 마셨으면 앱에서 눌러 주세요',
+};
 const waterLeft = () => { const w = store.get('water', null); return w ? w.at + WATER_MS - Date.now() : null; };
 const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
 
+// How much to drink in a day, and the bottle it is counted in. Not in the handouts: both numbers
+// were given by the user for this patient (docs/content-sources.md, section 2 and Open question 10).
+const WATER_GOAL = [1500, 2000]; // ml a day
+const BOTTLE_ML = 330;
+const HALF_ML = BOTTLE_ML / 2; // a bottle thrown away about half full, e.g. when its hour is up
+const TAP_GAP = 1800; // ms after a bottle is counted in which further taps on the card are ignored
+
+// Today's bottles (whole or half), oldest first: when, how much, and the timer it ended (for 되돌리기).
+const drinks = () => store.get('drunk:' + todayKey(), []);
+const drunkMl = () => drinks().reduce((sum, d) => sum + d.ml, 0);
+let pouredAt = 0;
+
+function waterNote(ml) {
+  const [min, max] = WATER_GOAL;
+  if (ml >= max) return '목표를 다 채웠어요. 더 마셔도 되는지는 간호사에게 물어봐요';
+  if (ml >= min) return '오늘 목표를 채웠어요!';
+  const n = Math.ceil((min - ml) / BOTTLE_ML);
+  return `1.5L까지 ${n}병 남았어요`;
+}
+
 function waterCard() {
   const left = waterLeft();
-  let body, btn;
-  if (left == null) {
-    body = `<b>물 타이머</b><small>생수는 연 뒤 1시간 안에 마셔요</small>`;
-    btn = `<button class="btn small" data-act="water-start">새 물 열었어요</button>`;
-  } else if (left <= 0) {
-    body = `<b>1시간이 지났어요</b><small>생수는 연 뒤 1시간 안에 마셔요</small>`;
-    btn = `<button class="btn small" data-act="water-start">새 물 열었어요</button>`;
-  } else {
-    body = `<b><span id="water-left">${mmss(left)}</span> 남았어요</b><small>이 시간 안에 마셔요</small>`;
-    btn = `<button class="btn small ghost" data-act="water-stop">다 마셨어요</button>`;
-  }
-  return `<section class="row-card c-sky ${left != null && left <= 0 ? 'alert' : ''}" id="water-card">
-    <span class="row-emoji">💧</span><div class="row-text">${body}</div>${btn}</section>`;
+  const late = left != null && left <= 0;
+  const ml = drunkMl();
+  const n = ml / BOTTLE_ML; // whole and half bottles
+  const timer = left == null ? ''
+    : late ? '<span class="water-timer late">1시간이 지났어요</span>'
+      : `<span class="water-timer">⏱ <span id="water-left">${mmss(left)}</span></span>`;
+  const open = `<button class="btn water-open" data-act="water-start">새 물 열었어요</button>`;
+  // the bottle that is open is either finished or thrown away; a new one can always replace one whose hour is up
+  const finish = `<div class="btn-row">
+      <button class="btn ghost" data-act="water-half">반만 마시고 버렸어요</button>
+      <button class="btn" data-act="water-drank">다 마셨어요 ✓</button>
+    </div>`;
+  return `<section class="water c-sky ${late ? 'alert' : ''}" id="water-card">
+    <div class="water-head"><h2>오늘 마신 물</h2>${timer}</div>
+    <div class="water-top">
+      <div class="water-tank">${waterTank(ml, { goal: WATER_GOAL })}</div>
+      <div class="water-text">
+        <p class="water-ml">${ml}<small> ml</small></p>
+        <p class="water-goal">하루 목표 1.5~2L</p>
+        <p class="water-note">${waterNote(ml)}</p>
+        ${n ? `<button class="water-undo" data-act="water-undo">↩ 되돌리기</button>` : ''}
+      </div>
+    </div>
+    ${left == null ? open : finish}${late ? open : ''}
+    <small class="water-unit">한 병 ${BOTTLE_ML}ml · 반 병 ${HALF_ML}ml · 오늘 ${n}병</small>
+  </section>`;
+}
+
+/** The two alerts of the open bottle, for the push server: each is for one day only (`on`). */
+function waterPush() {
+  const w = store.get('water', null);
+  if (!w) return [];
+  const row = (kind, ms, late, title, body) => {
+    const d = new Date(ms);
+    return { id: kind + Math.floor(w.at / 1000).toString(36), t: `${pad(d.getHours())}:${pad(d.getMinutes())}`, on: todayKey(d), late, title, body };
+  };
+  const end = w.at + WATER_MS;
+  if (Date.now() > end + 30 * 60 * 1000) return []; // long over: nothing left to say
+  return [
+    row('wsoon', end - WATER_WARN_MS, WATER_WARN_MS / 60000 - 1, WATER_SAY.soon, WATER_SAY.rule),
+    row('wend', end + 59999, 30, WATER_SAY.end, WATER_SAY.log), // the next whole minute, so never early
+  ];
+}
+
+/** Counts a bottle that is finished with (drunk, or half drunk and thrown away), ends its timer and pours it in. */
+function addWater(ml) {
+  if (Date.now() - pouredAt < TAP_GAP) return; // a double tap must not count two bottles
+  initAudio();
+  const before = drunkMl();
+  const list = drinks();
+  list.push({ at: Date.now(), ml, opened: store.get('water', null)?.at ?? null });
+  if (!store.set('drunk:' + todayKey(), list)) { toast('저장하지 못했어요. 다시 눌러 주세요'); return; }
+  store.del('water');
+  queuePush(); // no more alerts for this bottle
+  pouredAt = Date.now();
+  renderView();
+  pourWater($('#water-card .water-tank svg'), { from: before, to: before + ml, goal: WATER_GOAL, full: BOTTLE_ML });
+  const reached = before < WATER_GOAL[0] && drunkMl() >= WATER_GOAL[0];
+  if (S.sound) (reached ? sfx.done : sfx.soft)();
+  if (S.buzz) buzz(reached ? 'done' : 'check');
 }
 
 /* ───────────────────────── medicines ───────────────────────── */
@@ -500,13 +575,8 @@ function viewToday() {
       </div>
     </section>
     ${focusCard}
-    <button class="row-card c-sky as-btn" data-act="prep" data-ex="breath">
-      <span class="row-emoji">🫁</span>
-      <div class="row-text"><b>심호흡과 기침</b><small>한 시간에 10회 이상 · 이번 시간 ${roundsThisHour()}세트</small></div>
-      <span class="go">▶</span>
-    </button>
     ${waterCard()}
-    <h3 class="sec-title">오늘 일정</h3>
+    <div class="sec-row"><h3 class="sec-title">오늘 일정</h3><button class="btn small" data-act="record">📒 기록 보기</button></div>
     <ul class="timeline">${rows}</ul>
     <p class="note center">시간은 ⚙️ 설정에서 병원이 알려준 대로 바꿀 수 있어요.</p>`;
 }
@@ -721,6 +791,7 @@ function openOverlay(name, html) {
 function closeOverlay() {
   if (run) { run.player.stop(); run = null; }
   stopSpeak();
+  holdAudio(false);
   keepAwake(false);
   S.overlay = null;
   $('#overlay').hidden = true;
@@ -759,6 +830,7 @@ const canSfx = () => S.sound && !(run && run.muted);
 const canVoice = () => S.voice && !(run && run.muted);
 
 function startPlay(ex, from) {
+  holdAudio(true);
   initAudio();
   const def = EX[ex]();
   if (S.voice) loadVoice([...def.steps.map((s) => s.say), SAY.done, SAY.nysDone, SAY.hexDone]); // have the recordings ready before they are needed
@@ -816,6 +888,7 @@ function finishPlay() {
   if (S.buzz) buzz('done');
   if (canVoice()) speak(res.say, chime ? 0.9 : 0);
   run = null;
+  holdAudio(false); // lets the last sentence finish first
   keepAwake(false);
   openOverlay('done', `
     <div class="done c-${def.color}">
@@ -825,6 +898,77 @@ function finishPlay() {
       <div class="done-btns">
         ${res.noAgain ? '' : `<button class="btn primary big" data-act="play" data-ex="${ex}">한 번 더 ↻</button>`}
         <button class="btn ${res.noAgain ? 'primary' : 'ghost'} big" data-act="close">끝내기</button>
+      </div>
+    </div>`);
+}
+
+/* ── the record: what was done on a day ── */
+
+// Read straight from what the app already keeps for each day (done:, drunk:, log:). It only says
+// what was ticked in the app, and when; a row with no tick is not proof that it was not done.
+const RECORD_KEYS = /^sk:(?:done|drunk|log):(\d{4}-\d\d-\d\d)$/;
+
+/** The first day anything was kept (today, if nothing was). */
+function firstDay() {
+  let first = todayKey();
+  try {
+    for (const key of Object.keys(localStorage)) {
+      const day = key.match(RECORD_KEYS)?.[1];
+      if (day && day < first) first = day;
+    }
+  } catch { /* no storage: only today */ }
+  return first;
+}
+
+const dayAt = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const dayMove = (key, by) => { const d = dayAt(key); d.setDate(d.getDate() + by); return todayKey(d); };
+const clockOf = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+const planned = (it) => (it.t ? `일정 ${fmtTime(it.t)}` : it.between ? '두 가글 시간 사이' : txt(it.when));
+
+function openRecord(day) {
+  const today = todayKey();
+  const isToday = day === today;
+  const done = store.get('done:' + day, {});
+  const water = store.get('drunk:' + day, []);
+  const log = store.get('log:' + day, { rounds: {}, spiro: 0 });
+  const sched = allItems().filter((it) => it.on || done[it.id]); // a row switched off later still shows if it was ticked
+  const ticked = sched.filter((it) => done[it.id]);
+  const open = sched.filter((it) => !done[it.id]);
+  const rounds = Object.values(log.rounds || {}).reduce((a, b) => a + b, 0);
+  const ml = water.reduce((sum, d) => sum + d.ml, 0);
+
+  const did = [
+    ...ticked.map((it) => ({ at: done[it.id], color: KIND[it.kind].color, name: itemTitle(it), sub: planned(it) })),
+    ...water.map((d) => ({ at: d.at, color: 'sky', name: `물 ${d.ml}ml`, sub: d.ml < BOTTLE_ML ? '반 병' : '한 병' })),
+  ].sort((a, b) => a.at - b.at);
+
+  const tile = (color, label, value) => `<li class="c-${color}"><small>${label}</small><b>${value}</b></li>`;
+  const d = dayAt(day);
+  const date = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
+  openOverlay('record', `
+    <div class="sheet">
+      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">✕</button><h2>기록</h2><span class="icon-btn ghost"></span></header>
+      <div class="ov-body">
+        <div class="day-nav">
+          <button class="icon-btn" data-act="record" data-day="${dayMove(day, -1)}" aria-label="전날" ${day <= firstDay() ? 'disabled' : ''}>◀</button>
+          <div><b>${date}</b><small>${isToday ? '오늘' : day === dayMove(today, -1) ? '어제' : ''}</small></div>
+          <button class="icon-btn" data-act="record" data-day="${dayMove(day, 1)}" aria-label="다음 날" ${isToday ? 'disabled' : ''}>▶</button>
+        </div>
+        <ul class="rec-tiles">
+          ${tile('mint', '체크한 일정', `${ticked.length} / ${sched.length}`)}
+          ${tile('sky', '마신 물', `${ml}ml`)}
+          ${tile('lav', '심호흡과 기침', `${rounds}세트`)}
+          ${tile('sun', '인스피로미터', `${log.spiro || 0}번`)}
+        </ul>
+        <h3>한 일</h3>
+        ${did.length
+          ? `<ul class="set-list">${did.map((r) => `<li><span class="set-dot c-${r.color}"></span><span class="set-name"><b>${r.name}</b><small>${r.sub}</small></span><span class="rec-time">${fmtTime(clockOf(r.at))}</span></li>`).join('')}</ul>
+        <p class="note">오른쪽 시간은 앱에서 누른 시간이에요.</p>`
+          : '<p class="note">아직 기록이 없어요.</p>'}
+        ${open.length ? `<h3>${isToday ? '아직 체크 안 한 일정' : '체크 안 한 일정'}</h3>
+        <ul class="set-list">${open.map((it) => `<li><span class="set-dot c-${KIND[it.kind].color}"></span><span class="set-name"><b>${itemTitle(it)}</b><small>${planned(it)}</small></span></li>`).join('')}</ul>` : ''}
+        <p class="note">기록은 이 휴대폰에만 있어요. 앱을 지우면 같이 지워져요.</p>
       </div>
     </div>`);
 }
@@ -873,7 +1017,7 @@ const pushState = () => ({
   tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   day: todayKey(),
   done: Object.keys(doneMap()),
-  items: clockItems().map((it) => ({ id: it.id, t: it.t, title: `${fmtTime(it.t)} · ${itemTitle(it)}`, body: itemSub(it) })),
+  items: clockItems().map((it) => ({ id: it.id, t: it.t, title: `${fmtTime(it.t)} · ${itemTitle(it)}`, body: itemSub(it) })).concat(waterPush()),
 });
 
 async function sendPush() {
@@ -918,7 +1062,7 @@ function askPush() {
       <div class="done-art">${bean('happy')}</div>
       <h2>시간에 맞춰 알려 드릴까요?</h2>
       <p>앱을 닫아 두어도 일정 시간에 알림이 와요.</p>
-      <p class="note">알림을 켜면 일정 시간과 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>
+      <p class="note">알림을 켜면 일정 시간, 물 타이머 시간, 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>
       <div class="done-btns">
         <button class="btn primary big" data-act="ask-yes">알림 켜기</button>
         <button class="btn ghost big" data-act="ask-no">나중에</button>
@@ -940,7 +1084,7 @@ function pushSection() {
         ${pushDenied() ? `<p class="note">알림이 막혀 있어요. 휴대폰 설정에서 새콩이 알림을 허용해 주세요.</p>` : ''}
         ${S.pushWhy ? `<p class="note">알림을 켜지 못했어요. 잠시 뒤에 다시 해 봐요. (${S.pushWhy})</p>` : ''}
         <p class="note">알림은 늦거나 안 올 수도 있어요. 약 시간은 휴대폰 알람도 같이 맞춰 두세요.</p>
-        <p class="note">알림을 켜면 일정 시간과 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>`;
+        <p class="note">알림을 켜면 일정 시간, 물 타이머 시간, 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>`;
 }
 
 /* ───────────────────────── actions ───────────────────────── */
@@ -954,6 +1098,7 @@ const actions = {
   },
   settings: () => openSettings(),
   close: () => closeOverlay(),
+  record: (el) => openRecord(el.dataset.day || todayKey()),
   toggle(el) {
     initAudio();
     const id = el.dataset.id;
@@ -1005,17 +1150,34 @@ const actions = {
     el.textContent = run.muted ? '🔇' : '🔊';
   },
   'water-start'() {
+    if (Date.now() - pouredAt < TAP_GAP) return; // this button appears where 다 마셨어요 was: a double tap must not open a bottle
     initAudio();
     store.set('water', { at: Date.now() });
-    waterAlerted = false;
+    markWaterAlerts();
+    queuePush();
     renderView();
   },
-  'water-stop'() { store.del('water'); renderView(); },
+  'water-drank': () => addWater(BOTTLE_ML),
+  'water-half': () => addWater(HALF_ML),
+  'water-undo'() {
+    const list = drinks();
+    const last = list.pop();
+    if (!last) return;
+    store.set('drunk:' + todayKey(), list);
+    // the bottle is not finished after all: its 1-hour timer goes on, unless a newer one is open
+    if (last.opened && !store.get('water', null)) {
+      store.set('water', { at: last.opened });
+      markWaterAlerts();
+      queuePush();
+    }
+    pouredAt = 0;
+    renderView();
+  },
   switch(el) {
     const key = el.dataset.key;
     S[key] = !S[key];
     store.set(key, S[key]);
-    if (S[key]) { initAudio(); if (key === 'sound') sfx.soft(); else if (key === 'buzz') buzz('check'); else speak(SAY.voiceOn); }
+    if (S[key]) { initAudio(true); if (key === 'sound') sfx.soft(); else if (key === 'buzz') buzz('check'); else speak(SAY.voiceOn); }
     keepScroll(openSettings);
   },
   async push(el) {
@@ -1087,6 +1249,7 @@ document.addEventListener('change', (e) => {
 // Pause an exercise if the screen is left, so the countdown never runs unseen.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && run && !run.player.paused) actions.pause($('#p-pause'));
+  if (document.hidden) quietAudio();
   // leaving: send a waiting change now. Coming back (perhaps from a reminder): show the list as it is now.
   if (document.hidden) { if (queuePush.t) sendPush(); return; }
   queuePush();
@@ -1096,7 +1259,13 @@ window.addEventListener('online', queuePush);
 
 /* ───────────────────────── background ticks ───────────────────────── */
 
-let waterAlerted = (waterLeft() ?? 1) <= 0;
+let waterAlerted, waterWarned; // which of the open bottle's two alerts are already past
+function markWaterAlerts() {
+  const left = waterLeft() ?? WATER_MS;
+  waterAlerted = left <= 0;
+  waterWarned = left <= WATER_WARN_MS;
+}
+markWaterAlerts();
 const reminded = new Set();
 let lastDay = todayKey();
 
@@ -1105,11 +1274,17 @@ setInterval(() => {
   const left = waterLeft();
   const label = $('#water-left');
   if (left != null && left > 0 && label) label.textContent = mmss(left);
-  if (left != null && left <= 0 && !waterAlerted) {
-    waterAlerted = true;
+  if (left != null && left > 0 && left <= WATER_WARN_MS && !waterWarned) {
+    waterWarned = true;
     if (S.sound) sfx.alert();
     if (S.buzz) buzz('alert');
-    toast('💧 물을 연 지 1시간이 지났어요');
+    toast(WATER_SAY.soon);
+  }
+  if (left != null && left <= 0 && !waterAlerted) {
+    waterAlerted = waterWarned = true;
+    if (S.sound) sfx.alert();
+    if (S.buzz) buzz('alert');
+    toast(WATER_SAY.end);
     if (!S.overlay && (S.tab === 'today' || S.tab === 'care')) renderView();
   }
 }, 1000);
