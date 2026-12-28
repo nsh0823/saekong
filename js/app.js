@@ -222,11 +222,12 @@ const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Ma
 // How much to drink in a day, and the bottle it is counted in. Not in the handouts: both numbers
 // were given by the user for this patient (docs/content-sources.md, section 2 and Open question 10).
 const WATER_GOAL = [1500, 2000]; // ml a day
-const BOTTLE_ML = 330;
-const HALF_ML = BOTTLE_ML / 2; // a bottle thrown away about half full, e.g. when its hour is up
+const BOTTLE_ML = 330; // until another size is entered on the card
+const BOTTLE_RANGE = [50, 2000]; // sizes the input accepts: only there to catch a slip such as 3300
+const bottleMl = () => store.get('bottle', BOTTLE_ML);
 const TAP_GAP = 1800; // ms after a bottle is counted in which further taps on the card are ignored
 
-// Today's bottles (whole or half), oldest first: when, how much, and the timer it ended (for 되돌리기).
+// Today's drinks, oldest first: when, how much, from what size of bottle, and the timer it ended (for 되돌리기).
 const drinks = () => store.get('drunk:' + todayKey(), []);
 const drunkMl = () => drinks().reduce((sum, d) => sum + d.ml, 0);
 let pouredAt = 0;
@@ -235,7 +236,7 @@ function waterNote(ml) {
   const [min, max] = WATER_GOAL;
   if (ml >= max) return '목표를 다 채웠어요. 더 마셔도 되는지는 간호사에게 물어봐요';
   if (ml >= min) return '오늘 목표를 채웠어요!';
-  const n = Math.ceil((min - ml) / BOTTLE_ML);
+  const n = Math.ceil((min - ml) / bottleMl());
   return `1.5L까지 ${n}병 남았어요`;
 }
 
@@ -243,14 +244,14 @@ function waterCard() {
   const left = waterLeft();
   const late = left != null && left <= 0;
   const ml = drunkMl();
-  const n = ml / BOTTLE_ML; // whole and half bottles
+  const n = drinks().length;
   const timer = left == null ? ''
     : late ? '<span class="water-timer late">1시간이 지났어요</span>'
       : `<span class="water-timer">⏱ <span id="water-left">${mmss(left)}</span></span>`;
   const open = `<button class="btn water-open" data-act="water-start">새 물 열었어요</button>`;
   // the bottle that is open is either finished or thrown away; a new one can always replace one whose hour is up
   const finish = `<div class="btn-row">
-      <button class="btn ghost" data-act="water-half">반만 마시고 버렸어요</button>
+      <button class="btn ghost" data-act="water-some">마신 양 입력</button>
       <button class="btn" data-act="water-drank">다 마셨어요 ✓</button>
     </div>`;
   return `<section class="water c-sky ${late ? 'alert' : ''}" id="water-card">
@@ -265,7 +266,7 @@ function waterCard() {
       </div>
     </div>
     ${left == null ? open : finish}${late ? open : ''}
-    <small class="water-unit">한 병 ${BOTTLE_ML}ml · 반 병 ${HALF_ML}ml · 오늘 ${n}병</small>
+    <button class="water-unit" data-act="water-size">한 병 ${bottleMl()}ml · 오늘 ${n}번 <u>용량 바꾸기</u></button>
   </section>`;
 }
 
@@ -285,19 +286,19 @@ function waterPush() {
   ];
 }
 
-/** Counts a bottle that is finished with (drunk, or half drunk and thrown away), ends its timer and pours it in. */
+/** Counts a bottle that is finished with (drunk, or partly drunk and thrown away), ends its timer and pours it in. */
 function addWater(ml) {
   if (Date.now() - pouredAt < TAP_GAP) return; // a double tap must not count two bottles
   initAudio();
   const before = drunkMl();
   const list = drinks();
-  list.push({ at: Date.now(), ml, opened: store.get('water', null)?.at ?? null });
+  list.push({ at: Date.now(), ml, size: bottleMl(), opened: store.get('water', null)?.at ?? null });
   if (!store.set('drunk:' + todayKey(), list)) { toast('저장하지 못했어요. 다시 눌러 주세요'); return; }
   store.del('water');
   queuePush(); // no more alerts for this bottle
   pouredAt = Date.now();
   renderView();
-  pourWater($('#water-card .water-tank svg'), { from: before, to: before + ml, goal: WATER_GOAL, full: BOTTLE_ML });
+  pourWater($('#water-card .water-tank svg'), { from: before, to: before + ml, goal: WATER_GOAL, full: Math.max(bottleMl(), ml) });
   const reached = before < WATER_GOAL[0] && drunkMl() >= WATER_GOAL[0];
   if (S.sound) (reached ? sfx.done : sfx.soft)();
   if (S.buzz) buzz(reached ? 'done' : 'check');
@@ -792,10 +793,12 @@ async function keepAwake(on) {
   } catch { /* optional */ }
 }
 
-function openOverlay(name, html) {
+/** `popup`: a small window over the dimmed screen, closed by a tap beside it; otherwise a full screen. */
+function openOverlay(name, html, popup = false) {
   S.overlay = name;
   const el = $('#overlay');
   el.innerHTML = html;
+  el.classList.toggle('popup', popup);
   el.hidden = false;
   el.scrollTop = 0;
   document.body.classList.add('locked');
@@ -915,6 +918,54 @@ function finishPlay() {
     </div>`);
 }
 
+/* ── entering an amount of water ── */
+
+// One small screen for two questions: how much was drunk from the open bottle ('some'), and how
+// big the patient's bottle is ('size', remembered). Quick picks and −/+ come first, so typing
+// is never needed.
+const amountNow = () => Number($('#amount')?.value || 0);
+const amountRange = () => ($('#amount').dataset.mode === 'size' ? BOTTLE_RANGE : [1, bottleMl()]);
+function amountProblem() {
+  const [min, max] = amountRange();
+  const ml = amountNow();
+  if (!ml) return '양을 입력해 주세요';
+  if (ml < min) return `${min}ml보다 적어요`;
+  if (ml > max) return $('#amount').dataset.mode === 'size' ? `${max}ml보다 많아요` : `한 병(${max}ml)보다 많아요`;
+  return '';
+}
+function checkAmount() {
+  const problem = amountProblem();
+  const note = $('#amount-note');
+  note.textContent = problem || note.dataset.hint;
+  note.classList.toggle('bad', !!problem);
+  $('#amount-ok').disabled = !!problem;
+  document.querySelectorAll('.amount-picks .btn').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === amountNow()));
+}
+function setAmount(ml) {
+  $('#amount').value = ml;
+  checkAmount();
+}
+function openAmount(mode) {
+  const size = bottleMl();
+  const some = mode === 'some';
+  const picks = some
+    ? [[Math.round(size / 40) * 10 || 10, '조금'], [Math.round(size / 2), '반 병'], [Math.round((size * 3) / 40) * 10, '반보다 많이']]
+    : [[200, ''], [300, ''], [330, ''], [500, '']];
+  openOverlay('amount', `
+    <div class="modal c-sky" role="dialog" aria-modal="true" aria-labelledby="amount-title">
+      <div class="modal-head"><h2 id="amount-title">${some ? '얼마나 마셨어요?' : '한 병은 몇 ml예요?'}</h2><button class="icon-btn" data-act="close" aria-label="닫기">✕</button></div>
+      <div class="amount-row">
+        <button class="icon-btn" data-act="amt-step" data-v="-1" aria-label="10ml 줄이기">−</button>
+        <label><input id="amount" data-mode="${mode}" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="물의 양 (ml)" value="${some ? Math.round(size / 2) : size}"><span>ml</span></label>
+        <button class="icon-btn" data-act="amt-step" data-v="1" aria-label="10ml 늘리기">+</button>
+      </div>
+      <div class="amount-picks">${picks.map(([ml, label]) => `<button class="btn" data-act="amt-set" data-v="${ml}">${label ? `<small>${label}</small>` : ''}${ml}ml</button>`).join('')}</div>
+      <p class="amount-note" id="amount-note" role="status" data-hint="${some ? '기록하면 이 병의 타이머는 꺼져요' : '이미 기록한 물은 바뀌지 않아요'}"></p>
+      <button class="btn primary big" id="amount-ok" data-act="amt-ok">${some ? '기록하기' : '저장하기'}</button>
+    </div>`, true);
+  checkAmount();
+}
+
 /* ── the record: what was done on a day ── */
 
 // Read straight from what the app already keeps for each day (done:, drunk:, log:). It only says
@@ -953,7 +1004,7 @@ function openRecord(day) {
 
   const did = [
     ...ticked.map((it) => ({ at: done[it.id], color: KIND[it.kind].color, name: itemTitle(it), sub: planned(it) })),
-    ...water.map((d) => ({ at: d.at, color: 'sky', name: `물 ${d.ml}ml`, sub: d.ml < BOTTLE_ML ? '반 병' : '한 병' })),
+    ...water.map((d) => ({ at: d.at, color: 'sky', name: `물 ${d.ml}ml`, sub: d.ml < (d.size || BOTTLE_ML) ? `${d.size || BOTTLE_ML}ml 병에서` : '한 병' })),
   ].sort((a, b) => a.at - b.at);
 
   const tile = (color, label, value) => `<li class="c-${color}"><small>${label}</small><b>${value}</b></li>`;
@@ -1173,8 +1224,26 @@ const actions = {
     queuePush();
     renderView();
   },
-  'water-drank': () => addWater(BOTTLE_ML),
-  'water-half': () => addWater(HALF_ML),
+  'water-drank': () => addWater(bottleMl()),
+  'water-some': () => openAmount('some'),
+  'water-size': () => openAmount('size'),
+  'amt-step'(el) {
+    const [min, max] = amountRange();
+    const step = Number(el.dataset.v);
+    const cur = amountNow() || 0;
+    // to the next round ten, so 165 goes to 170 and 160
+    const next = step > 0 ? Math.floor(cur / 10) * 10 + 10 : Math.ceil(cur / 10) * 10 - 10;
+    setAmount(Math.min(max, Math.max(min, next)));
+  },
+  'amt-set': (el) => setAmount(Number(el.dataset.v)),
+  'amt-ok'() {
+    if (amountProblem()) return;
+    const ml = amountNow();
+    const mode = $('#amount').dataset.mode;
+    if (mode === 'size') store.set('bottle', ml);
+    closeOverlay();
+    if (mode === 'some') addWater(ml);
+  },
   'water-undo'() {
     const list = drinks();
     const last = list.pop();
@@ -1251,6 +1320,29 @@ document.addEventListener('toggle', (e) => {
   if (el.open) whyOpen.add(el.dataset.why);
   else whyOpen.delete(el.dataset.why);
 }, true);
+
+// a tap beside a popup closes it
+$('#overlay').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget && e.target.classList.contains('popup')) closeOverlay();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('#overlay').classList.contains('popup') && S.overlay) closeOverlay();
+});
+// An iPhone's keyboard covers the page instead of shrinking it: keep popups in the part still visible.
+window.visualViewport?.addEventListener('resize', () => {
+  const el = $('#overlay');
+  el.style.setProperty('--vv-h', `${visualViewport.height}px`);
+  el.style.setProperty('--vv-t', `${visualViewport.offsetTop}px`);
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'amount') return;
+  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+  checkAmount();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'amount' && e.key === 'Enter') actions['amt-ok']();
+});
 
 document.addEventListener('change', (e) => {
   const t = e.target;

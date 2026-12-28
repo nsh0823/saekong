@@ -2,7 +2,7 @@
 
 A small installable web app (PWA) that helps a patient recover after a kidney transplant.
 
-- **오늘** — today's medicines, mouth rinses and meals as a checklist, plus a 1-hour water timer and a jug that fills up with each 330ml bottle, towards 1.5–2 L a day
+- **오늘** — today's medicines, mouth rinses and meals as a checklist, plus a 1-hour water timer and a jug that fills up with each bottle (330ml, or the size entered), towards 1.5–2 L a day
 - **기록** (from 오늘) — what was ticked each day and when, water drunk and breathing sets; kept only on the phone
 - **운동** — guided deep breathing, coughing and inspirometer practice, drawn in the posture the handout describes, with animation, countdown, beeps, vibration (Android) and a recorded Korean voice
 - **약** — one card per medicine and rinse, with a photo of each and rinse timers

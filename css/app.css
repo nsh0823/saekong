@@ -268,6 +268,18 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 /* ── overlays ── */
 #overlay { position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow: hidden; }
 #overlay[hidden], #toast[hidden] { display: none; }
+#overlay.popup {
+  display: grid; place-items: center; padding: 12px 16px; background: rgba(59, 47, 58, 0.45);
+  top: var(--vv-t, 0); bottom: auto; height: var(--vv-h, 100%); animation: fade 0.15s;
+}
+#overlay.popup[hidden] { display: none; }
+.modal {
+  width: 100%; max-width: 380px; background: var(--bg); border-radius: 28px; padding: 14px 18px 18px;
+  display: flex; flex-direction: column; gap: 14px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.modal-head h2 { font-size: 20px; font-weight: 800; }
+@keyframes fade { from { opacity: 0; } }
 .sheet, .player, .done { max-width: 480px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; }
 .ov-head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -454,7 +466,20 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .water .btn-row, .water-open { margin-top: 12px; }
 .water .btn-row .btn { padding: 10px 6px; font-size: 15.5px; flex: 1 1 auto; }
 .water-open { width: 100%; }
-.water-unit { display: block; margin-top: 10px; text-align: center; font-size: 14.5px; color: var(--muted); }
+.water-unit { display: block; width: 100%; min-height: 44px; margin-bottom: -13px; text-align: center; font-size: 14.5px; color: var(--muted); }
+.water-unit u { margin-left: 6px; font-weight: 700; text-underline-offset: 3px; }
+.amount-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.amount-row .icon-btn { width: 52px; height: 52px; font-size: 28px; font-weight: 700; background: var(--c-soft); box-shadow: none; color: var(--c-deep); text-align: center; }
+.amount-row label { display: flex; align-items: baseline; justify-content: center; gap: 6px; flex: 1; min-width: 0; border: 2px solid var(--c-soft); border-radius: 20px; padding: 4px 10px; font-size: 19px; font-weight: 800; color: var(--c-deep); }
+.amount-row input { width: 96px; min-width: 0; border: 0; background: none; text-align: right; font-size: 40px; font-weight: 800; line-height: 1.2; color: var(--c-deep); outline: none; padding: 0; }
+.amount-row label:focus-within { border-color: var(--c); }
+.amount-note { text-align: center; font-size: 15px; color: var(--muted); }
+.amount-note.bad { font-weight: 700; color: #b52f2c; }
+.amount-picks { display: flex; gap: 8px; }
+.amount-picks .btn { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0; min-height: 58px; padding: 6px 2px; border-radius: 18px; font-size: 16px; white-space: nowrap; }
+.amount-picks .btn small { font-size: 14px; font-weight: 700; }
+.amount-picks .btn.on { box-shadow: 0 0 0 3px var(--c); }
+#amount-ok:disabled { opacity: 0.4; box-shadow: none; }
 .wt-level { transform: translateY(var(--y)); }
 .wt-wave { animation: wt-wave 3.6s linear infinite; }
 .wt-wave.back { animation-duration: 5.4s; animation-direction: reverse; }

@@ -17,8 +17,8 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rand = (a, b) => a + Math.random() * (b - a);
 const ease = (t) => { const c = Math.min(Math.max(t, 0), 1); return c * c * (3 - 2 * c); };
 
-/** How long the pour itself takes: a half bottle is quicker than a whole one. */
-const flowTime = (ml) => 0.7 + ml / 250;
+/** How long the pour itself takes: a little is quicker than a whole bottle. */
+const flowTime = (ml) => 0.7 + Math.min(ml, 500) / 250;
 
 /** Pours `to - from` ml into the jug drawn in `svg`. `full`: what a whole bottle holds. */
 export function pourWater(svg, { from, to, goal, full }) {
