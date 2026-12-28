@@ -161,7 +161,16 @@ function timeCell(it) {
 }
 
 const doneMap = () => store.get('done:' + todayKey(), {});
+/** Has this rinse's timer been started from the big card today? (kept, so reopening the app does not lose it) */
+const begun = (id) => store.get('begun', {})[id] === todayKey();
+function setBegun(id, value) {
+  const map = store.get('begun', {});
+  if (value) map[id] = todayKey();
+  else delete map[id];
+  store.set('begun', map);
+}
 function setDone(id, value) {
+  if (!value) setBegun(id, false); // unticked: the big card offers the timer again
   const map = doneMap();
   if (value) map[id] = Date.now();
   else delete map[id];
@@ -531,17 +540,21 @@ function viewToday() {
     const it = focus.item;
     const k = KIND[it.kind];
     const due = focus.state === 'due';
-    const timer = due && (it.kind === 'nys' || it.kind === 'hex')
-      ? `<button class="btn ghost" data-act="play" data-ex="${it.kind}" data-from="${it.id}">⏱ 타이머</button>` : '';
+    // a rinse: 시작 opens its timer, which ticks the row when it ends. Once started the button is
+    // 했어요, for someone who closes the timer and rinses without it.
+    const rinse = it.kind === 'nys' || it.kind === 'hex';
+    const button = rinse && !begun(it.id)
+      ? `<button class="btn primary" data-act="play" data-ex="${it.kind}" data-from="${it.id}">시작 ▶</button>`
+      : `<button class="btn primary" data-act="check" data-id="${it.id}">했어요 ✓</button>`;
     const sub = it.kind === 'meal' ? itemSub(it) : it.follows ? txt(k.hint) : `${itemSub(it)}<br>${txt(k.hint)}`;
     focusCard = `
       <section class="focus c-${k.color} ${due ? 'due' : ''}">
-        <div class="focus-label">${due ? '지금 할 일' : `다음 할 일 · ${fmtWait(it.start - now)}`}</div>
+        <div class="focus-label">${due ? `지금 할 일 · ${itemTime(it)}` : `다음 할 일 · ${itemTime(it)} (${fmtWait((it.t ? toMins(it.t) : it.start) - now)})`}</div>
         <div class="focus-row">
           <div class="pic">${itemPic(it)}</div>
-          <div><div class="focus-time">${itemTime(it)}</div><h2>${itemTitle(it)}</h2><p>${sub}</p></div>
+          <div class="focus-text"><h2>${itemTitle(it)}</h2><p>${sub}</p></div>
+          ${due ? button : ''}
         </div>
-        ${due ? `<div class="btn-row">${timer}<button class="btn primary" data-act="check" data-id="${it.id}">했어요 ✓</button></div>` : ''}
       </section>`;
   } else {
     focusCard = `
@@ -1116,7 +1129,10 @@ const actions = {
     renderView();
   },
   prep: (el) => openPrep(el.dataset.ex),
-  play: (el) => startPlay(el.dataset.ex, el.dataset.from),
+  play(el) {
+    if (el.dataset.from) setBegun(el.dataset.from, true);
+    startPlay(el.dataset.ex, el.dataset.from);
+  },
   medtab(el) {
     S.medTab = el.dataset.v;
     renderView();
