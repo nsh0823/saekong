@@ -87,6 +87,10 @@ off** for the database in the Upstash console, or a full store could drop one.
 One phone backs up at a time. Restoring on a second phone stops the first, which says so on its
 오늘 tab.
 
+**보호자 보기** (⚙️ 설정, on a relative's phone) shows the patient's latest copy with the same code. It only
+reads: the patient's backup goes on, and only the code is kept on the relative's phone. The code itself
+can still restore or take over the backup, so it is for trusted people only.
+
 ## Content
 
 Everything the app tells the patient comes from the hospital handouts in

@@ -115,8 +115,7 @@ const KIND = {
  * Schedule with the user's own times applied, in order.
  * Each item gets `start`/`end` (minutes): the window in which it counts as "do this now".
  */
-function allItems() {
-  const cfg = store.get('sched', {});
+function allItems(cfg = store.get('sched', {})) {
   const list = SCHED.map((it) => ({ ...it, t: cfg[it.id]?.t || it.t, on: cfg[it.id]?.on !== false }));
   const byId = Object.fromEntries(list.map((it) => [it.id, it]));
   for (const it of list) {
@@ -628,6 +627,7 @@ function viewToday() {
         <div class="progress"><div class="bar"><i style="width:${list.length ? Math.round((nDone / list.length) * 100) : 0}%"></i></div><span>${nDone} / ${list.length}</span></div>
       </div>
     </section>
+    ${watchCode() ? `<button class="btn c-lav watch-open" data-act="watch">${ic('book')} 환자 기록 보기</button>` : ''}
     ${backupWarning()}
     ${focusCard}
     ${waterCard()}
@@ -852,6 +852,7 @@ function closeOverlay() {
   holdAudio(false);
   keepAwake(false);
   S.overlay = null;
+  watched = null;
   $('#overlay').hidden = true;
   $('#overlay').innerHTML = '';
   document.body.classList.remove('locked');
@@ -1103,6 +1104,7 @@ const RECORD_KEYS = /^sk:(?:done|drunk|urine|log):(\d{4}-\d\d-\d\d)$/;
 /** The first day anything was kept (today, if nothing was). */
 function firstDay() {
   let first = todayKey();
+  if (watched) return Object.keys(watched.records).map((k) => `sk:${k}`.match(RECORD_KEYS)?.[1]).filter(Boolean).concat(first).sort()[0];
   try {
     for (const key of Object.keys(localStorage)) {
       const day = key.match(RECORD_KEYS)?.[1];
@@ -1120,14 +1122,19 @@ const dateOf = (day) => { const d = dayAt(day); return `${d.getMonth() + 1}월 $
 
 const planned = (it) => (it.t ? `일정 ${fmtTime(it.t)}` : it.between ? '두 가글 시간 사이' : txt(it.when));
 
+let watched = null; // 보호자 보기: the patient's copy while it is on screen, { records, ver, at }; never stored here
+
+/** One day of this phone's own records, or of the patient's (`watched`), which can only be looked at. */
 function openRecord(day) {
+  const get = watched ? (key, none) => watched.records[key] ?? none : store.get;
+  const nav = watched ? 'watch-day' : 'record';
   const today = todayKey();
   const isToday = day === today;
-  const done = store.get('done:' + day, {});
-  const water = store.get('drunk:' + day, []);
-  const urine = urineOf(day);
-  const log = store.get('log:' + day, { rounds: {}, spiro: 0 });
-  const sched = allItems().filter((it) => it.on || done[it.id]); // a row switched off later still shows if it was ticked
+  const done = get('done:' + day, {});
+  const water = get('drunk:' + day, []);
+  const urine = get('urine:' + day, []);
+  const log = get('log:' + day, { rounds: {}, spiro: 0 });
+  const sched = allItems(get('sched', {})).filter((it) => it.on || done[it.id]); // a row switched off later still shows if it was ticked
   const ticked = sched.filter((it) => done[it.id]);
   const open = sched.filter((it) => !done[it.id]);
   const rounds = Object.values(log.rounds || {}).reduce((a, b) => a + b, 0);
@@ -1140,14 +1147,15 @@ function openRecord(day) {
   ].sort((a, b) => a.at - b.at);
 
   const tile = (color, label, value) => `<li class="c-${color}"><small>${label}</small><b>${value}</b></li>`;
-  openOverlay('record', `
+  openOverlay(watched ? 'watch' : 'record', `
     <div class="sheet">
-      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">${ic('x')}</button><h2>기록</h2><span class="icon-btn ghost"></span></header>
+      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">${ic('x')}</button><h2>${watched ? '환자 기록' : '기록'}</h2><span class="icon-btn ghost"></span></header>
       <div class="ov-body">
-        <div class="day-nav">
-          <button class="icon-btn" data-act="record" data-day="${dayMove(day, -1)}" aria-label="전날" ${day <= firstDay() ? 'disabled' : ''}>${ic('prev')}</button>
+        ${watched ? `<div class="watch-bar"><p class="note">마지막 백업: ${backupTime(watched.at)}</p><button class="btn small" data-act="watch-new">${ic('again')} 새로고침</button></div>` : ''}
+        <div class="day-nav" data-day="${day}">
+          <button class="icon-btn" data-act="${nav}" data-day="${dayMove(day, -1)}" aria-label="전날" ${day <= firstDay() ? 'disabled' : ''}>${ic('prev')}</button>
           <div><b>${dateOf(day)}</b><small>${isToday ? '오늘' : day === dayMove(today, -1) ? '어제' : ''}</small></div>
-          <button class="icon-btn" data-act="record" data-day="${dayMove(day, 1)}" aria-label="다음 날" ${isToday ? 'disabled' : ''}>${ic('next')}</button>
+          <button class="icon-btn" data-act="${nav}" data-day="${dayMove(day, 1)}" aria-label="다음 날" ${isToday ? 'disabled' : ''}>${ic('next')}</button>
         </div>
         <ul class="rec-tiles">
           ${tile('mint', '체크한 일정', `${ticked.length} / ${sched.length}`)}
@@ -1160,11 +1168,11 @@ function openRecord(day) {
         ${did.length
           ? `<ul class="set-list">${did.map((r) => `<li><span class="set-dot c-${r.color}"></span><span class="set-name"><b>${r.name}</b><small>${r.sub}</small></span><span class="rec-time">${fmtTime(clockOf(r.at))}</span></li>`).join('')}</ul>
         <p class="note">오른쪽 시간은 앱에서 누른 시간이에요.${urine.length ? ' 소변은 입력한 시간이에요.' : ''}</p>
-        ${urine.length ? `<button class="btn small" data-act="urine-list" data-day="${day}">소변 기록 고치기</button>` : ''}`
+        ${urine.length && !watched ? `<button class="btn small" data-act="urine-list" data-day="${day}">소변 기록 고치기</button>` : ''}`
           : '<p class="note">아직 기록이 없어요.</p>'}
         ${open.length ? `<h3>${isToday ? '아직 체크 안 한 일정' : '체크 안 한 일정'}</h3>
         <ul class="set-list">${open.map((it) => `<li><span class="set-dot c-${KIND[it.kind].color}"></span><span class="set-name"><b>${itemTitle(it)}</b><small>${planned(it)}</small></span></li>`).join('')}</ul>` : ''}
-        <p class="note">${backupState() ? '앱을 지웠을 때는 복구 코드로 되살릴 수 있어요.' : '기록은 이 휴대폰에만 있어요. 앱을 지우면 같이 지워져요.'}</p>
+        <p class="note">${watched ? '환자 휴대폰에서 백업한 기록이에요. 여기서는 보기만 할 수 있어요.' : backupState() ? '앱을 지웠을 때는 복구 코드로 되살릴 수 있어요.' : '기록은 이 휴대폰에만 있어요. 앱을 지우면 같이 지워져요.'}</p>
       </div>
     </div>`);
 }
@@ -1190,6 +1198,7 @@ function openSettings() {
         </ul>
         ${pushSection()}
         <div id="bk" class="bk">${backupSection()}</div>
+        <div id="watch" class="bk">${watchSection()}</div>
         <h3>하루 일정</h3>
         <p class="note">안내문에 적힌 시간이에요. 병원에서 다른 시간을 알려줬다면 그대로 맞춰 주세요. 안 하는 것은 꺼 두면 돼요.</p>
         <ul class="set-list sched">${rows}</ul>
@@ -1348,6 +1357,48 @@ function openBackupRestore() {
         <input id="bk-input" class="bk-input" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="복구 코드" placeholder="0000-0000-0000-0000">
         <button class="btn primary big" data-act="bk-find">기록 찾기</button>`));
 }
+
+/* 보호자 보기: a relative looks at the patient's latest copy with the same code. It only ever reads:
+   nothing is written to the server, and no record is kept on the relative's phone, only the code. */
+
+const WATCH_EVERY = 60 * 1000; // how often it looks for something new while it is on screen
+const watchCode = () => store.get('watch', null);
+
+function watchSection() {
+  if (watchCode()) {
+    return `<h3>보호자 보기</h3>
+      <button class="btn" data-act="watch">환자 기록 보기</button>
+      <button class="btn ghost" data-act="watch-off">보호자 보기 끄기</button>`;
+  }
+  if (!S.bkOk) return '';
+  return `<h3>보호자 보기</h3>
+    <p class="note">보호자 휴대폰에서 켜요. 환자의 복구 코드를 넣으면 환자의 기록을 볼 수 있어요. 보기만 할 수 있고, 환자의 백업은 멈추지 않아요.</p>
+    <button class="btn ghost" data-act="watch-code">환자의 복구 코드 넣기</button>`;
+}
+
+function openWatchCode() {
+  openOverlay('watch-code', backupPage('보호자 보기', `
+        <p>환자의 복구 코드 16자리를 넣어 주세요.</p>
+        <input id="bk-input" class="bk-input" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="환자의 복구 코드" placeholder="0000-0000-0000-0000">
+        <p class="note">환자 휴대폰의 설정 → 기록 백업 → ‘복구 코드 보기’에 있어요. 환자에게 먼저 물어보고 넣어 주세요.</p>
+        <button class="btn primary big" data-act="watch-find">기록 보기</button>`));
+}
+
+const notFound = (why) => (why === 'none' ? '이 코드로 저장된 기록이 없어요. 코드를 다시 확인해 주세요' : '지금은 찾을 수 없어요. 인터넷을 확인하고 다시 눌러 주세요');
+
+/** Fetches the newest copy and redraws the day on screen if there is something new. */
+async function refreshWatch() {
+  const { found, why } = await backupFind(watchCode());
+  if (S.overlay !== 'watch') return null; // closed meanwhile
+  if (!found) return why;
+  if (found.ver !== watched.ver || found.at !== watched.at) {
+    watched = found;
+    const day = $('.day-nav').dataset.day;
+    keepScroll(() => openRecord(day));
+  }
+  return 'ok';
+}
+setInterval(() => { if (S.overlay === 'watch' && !document.hidden) refreshWatch(); }, WATCH_EVERY);
 
 async function takeBackup(found) {
   try {
@@ -1554,6 +1605,38 @@ const actions = {
     toast('지금은 할 수 없어요. 인터넷을 확인하고 다시 눌러 주세요');
     el.disabled = false;
   },
+  'watch-code': () => openWatchCode(),
+  async 'watch-find'(el) {
+    const code = readCode($('#bk-input').value);
+    if (!code) { toast('코드 16자리를 다시 확인해 주세요'); return; }
+    el.disabled = true;
+    const { found, why } = await backupFind(code);
+    if (S.overlay !== 'watch-code') return;
+    el.disabled = false;
+    if (!found) { toast(notFound(why)); return; }
+    store.set('watch', code);
+    watched = found;
+    openRecord(todayKey());
+  },
+  async watch(el) {
+    el.disabled = true;
+    const from = S.overlay;
+    const { found, why } = await backupFind(watchCode());
+    el.disabled = false;
+    if (S.overlay !== from) return;
+    if (!found) { toast(why === 'none' ? '환자의 백업이 없어요. 환자 휴대폰의 기록 백업을 확인해 주세요' : notFound(why)); return; }
+    watched = found;
+    openRecord(todayKey());
+  },
+  'watch-day': (el) => openRecord(el.dataset.day),
+  async 'watch-new'(el) {
+    el.disabled = true;
+    const res = await refreshWatch();
+    el.disabled = false;
+    if (res === 'ok') toast('가장 최근에 백업한 기록이에요');
+    else if (res) toast(res === 'none' ? '환자의 백업이 없어요. 환자 휴대폰의 기록 백업을 확인해 주세요' : notFound(res));
+  },
+  'watch-off'() { store.del('watch'); keepScroll(openSettings); },
   'bk-restore': () => openBackupRestore(),
   async 'bk-find'(el) {
     const code = readCode($('#bk-input').value);
@@ -1562,12 +1645,13 @@ const actions = {
     const { found, why } = await backupFind(code);
     if (S.overlay !== 'bk-restore') return;
     el.disabled = false;
-    if (!found) { toast(why === 'none' ? '이 코드로 저장된 기록이 없어요. 코드를 다시 확인해 주세요' : '지금은 찾을 수 없어요. 인터넷을 확인하고 다시 눌러 주세요'); return; }
+    if (!found) { toast(notFound(why)); return; }
     bkFound = found;
     openOverlay('bk-restore', backupPage('기록 되살리기', `
         <h3>${found.days}일치 기록을 찾았어요</h3>
         <p class="note">마지막 백업: ${backupTime(found.at)}</p>
         <p class="tip c-sun">되살리면 앞으로 이 휴대폰에서 백업해요. 전에 쓰던 휴대폰의 백업은 멈춰요.</p>
+        <p class="note">보호자가 보기만 하려면 되살리지 말고, 설정의 ‘보호자 보기’를 써 주세요.</p>
         <button class="btn primary big" data-act="bk-take">이 휴대폰에 되살리기</button>`));
   },
   async 'bk-take'(el) { el.disabled = true; await takeBackup(bkFound); el.disabled = false; },
@@ -1619,7 +1703,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'amount' && e.key === 'Enter') actions['amt-ok']();
-  if (e.target.id === 'bk-input' && e.key === 'Enter') $('[data-act="bk-find"]').click();
+  if (e.target.id === 'bk-input' && e.key === 'Enter') $('[data-act="bk-find"], [data-act="watch-find"]').click();
 });
 
 document.addEventListener('change', (e) => {
@@ -1640,6 +1724,7 @@ document.addEventListener('visibilitychange', () => {
   // leaving: send a waiting change now. Coming back (perhaps from a reminder): show the list as it is now.
   if (document.hidden) { if (queuePush.t) sendPush(); return; }
   queuePush();
+  if (S.overlay === 'watch') refreshWatch();
   if (!S.overlay && S.tab === 'today') renderView();
 });
 window.addEventListener('online', queuePush);
@@ -1712,7 +1797,7 @@ backupSync(); // anything left from last time
 backupReady().then((ok) => {
   if (ok === S.bkOk) return;
   S.bkOk = ok;
-  if (S.overlay === 'settings') $('#bk').innerHTML = backupSection();
+  if (S.overlay === 'settings') { $('#bk').innerHTML = backupSection(); $('#watch').innerHTML = watchSection(); }
 });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

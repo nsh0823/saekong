@@ -166,7 +166,7 @@ above sets them. The app says so on the exercise start screens.
 | Push reminder timing: sent at the row's time, up to 30 minutes late if the scheduler was late; kept 1 hour for a phone that is offline | `LATE_MIN`, `PUSH_TTL` in `api/push.js` | Delivery only. A push can be late or lost, so the settings screen keeps the advice to set a phone alarm for medicine times |
 | First notification when 시간 알림 is switched on ("알림이 켜졌어요. 일정 시간에 알려 드릴게요.") and the settings notes about push | `HELLO`, `pushSection` in `js/app.js` | Interface only |
 | The question shown once when the installed app is opened ("시간에 맞춰 알려 드릴까요?") | `askPush` in `js/app.js` | Interface only. Shown only from the Home Screen, only while the phone has not been asked, and not again after either answer |
-| 기록 백업: every sentence in its settings and screens (2026-12-29) | `backupSection`, `openBackupCode` in `js/app.js` | Interface only; no medical text |
+| 기록 백업: every sentence in its settings and screens (2026-12-29) | `backupSection`, `openBackupCode`, `watchSection` (보호자 보기) in `js/app.js` | Interface only; no medical text |
 | Drawing of the inspirometer with three balls | `spiroStage` in `js/art.js` | SNUH confirms "ball"; the number of balls is not confirmed |
 | Small icons beside the rules and foods | `js/icons.js` | Decoration only (2026-12-29: redrawn in one style in place of emoji, same subjects); the words beside them carry the instruction |
 | Drawings of pills and bottles | `medArt` in `js/art.js` | Only a fallback for a medicine with no photo; labelled in the app as not the real appearance |

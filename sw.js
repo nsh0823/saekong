@@ -1,7 +1,7 @@
 // Service worker: makes the app open without internet once it has been loaded.
 // Network first (so updates show up straight away), saved copy when offline.
 
-const CACHE = 'saekong-v8';
+const CACHE = 'saekong-v9';
 const SHELL = [
   './',
   'index.html',
