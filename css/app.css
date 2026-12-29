@@ -525,3 +525,10 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .urine-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; }
 .rec-tiles li:first-child { grid-column: 1 / -1; } /* five tiles: the first takes a whole row */
 @media (max-width: 350px) { .pick { font-size: 16px; padding: 4px 8px; gap: 2px; } }
+
+/* backup */
+.bk { display: flex; flex-direction: column; gap: 14px; }
+.bk:empty { display: none; }
+.bk-code { padding: 22px 8px; border-radius: 22px; background: var(--card); box-shadow: var(--shadow); text-align: center; font: 800 27px/1.6 ui-monospace, Menlo, monospace; letter-spacing: 1px; user-select: all; -webkit-user-select: all; }
+.bk-input { width: 100%; min-height: 60px; padding: 8px; border: 2px solid var(--line); border-radius: 18px; background: var(--card); text-align: center; text-transform: uppercase; font: 700 20px ui-monospace, Menlo, monospace; }
+.ov-body .btn:disabled { opacity: 0.5; }

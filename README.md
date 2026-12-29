@@ -11,7 +11,8 @@ A small installable web app (PWA) that helps a patient recover after a kidney tr
 
 Korean only. Works offline once opened. Nothing leaves the phone, unless 시간 알림 (push
 reminders) is switched on: then the schedule times, the water timer's times and today's ticks are kept on the app's
-push server (see [Push reminders](#push-reminders)).
+push server (see [Push reminders](#push-reminders)); or 기록 백업 is switched on: then an encrypted copy of the
+records is kept there too (see [Backup](#backup)).
 
 ## Run locally
 
@@ -71,6 +72,20 @@ Setup, once:
 The tick sends what came due in the last 30 minutes and was not sent yet, so a late call still
 delivers. Push is best-effort: a phone can delay or drop a notification, which is why the app
 still tells the patient to set a phone alarm for medicine times.
+
+## Backup
+
+Optional, and off until the patient switches it on (⚙️ 설정 → 기록 백업). It needs only step 2
+of the push setup (the Upstash store); without it the setting is not shown.
+
+`js/backup.js` encrypts the records and settings on the phone and sends them to `api/backup.js`
+after each change. The patient gets a 16-character recovery code. The code opens the copy after the
+app was deleted or on a new phone, and it is never sent to the server: **if both the app and the code
+are lost, nobody can bring the records back.** The copies have no expiry. Keep **eviction switched
+off** for the database in the Upstash console, or a full store could drop one.
+
+One phone backs up at a time. Restoring on a second phone stops the first, which says so on its
+오늘 tab.
 
 ## Content
 

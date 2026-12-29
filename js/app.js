@@ -9,6 +9,7 @@ import { ic } from './icons.js';
 import { pourWater } from './water.js';
 import { Player, initAudio, sfx, speak, stopSpeak, loadVoice, buzz, canBuzz, holdAudio, quietAudio } from './player.js';
 import { SAY } from './say.js';
+import { backupState, backupKnown, backupReady, backupTouched, backupSync, backupOn, backupOff, backupFind, backupRestore, onBackup, showCode, readCode } from './backup.js';
 import { canPush, needsInstall, installed, pushDenied, pushUnasked, pushKnown, pushReady, pushOn, pushOff, pushSync } from './push.js';
 
 /* ───────────────────────── helpers ───────────────────────── */
@@ -28,13 +29,14 @@ const store = {
   set(key, value) {
     try {
       localStorage.setItem('sk:' + key, JSON.stringify(value));
+      backupTouched(key);
       return true;
     } catch {
       return false;
     }
   },
   del(key) {
-    try { localStorage.removeItem('sk:' + key); } catch { /* ignore */ }
+    try { localStorage.removeItem('sk:' + key); backupTouched(key); } catch { /* ignore */ }
   },
 };
 
@@ -44,6 +46,7 @@ const S = {
   buzz: store.get('buzz', true), // vibration cues (only phones whose browser can vibrate)
   push: store.get('push', false), // reminders while the app is closed (js/push.js); off until the user switches it on
   pushOk: pushKnown(), // is there a push server behind this copy of the app? (asked again at start)
+  bkOk: backupKnown(), // is there a server for the backup? (asked again at start)
   pushWhy: '', // where switching reminders on last stopped, if it failed (shown small in Settings)
   tab: 'today',
   medTab: 'pill', // which half of the 약 tab is showing: 'pill' or 'rinse'
@@ -625,6 +628,7 @@ function viewToday() {
         <div class="progress"><div class="bar"><i style="width:${list.length ? Math.round((nDone / list.length) * 100) : 0}%"></i></div><span>${nDone} / ${list.length}</span></div>
       </div>
     </section>
+    ${backupWarning()}
     ${focusCard}
     ${waterCard()}
     ${urineCard()}
@@ -1160,7 +1164,7 @@ function openRecord(day) {
           : '<p class="note">아직 기록이 없어요.</p>'}
         ${open.length ? `<h3>${isToday ? '아직 체크 안 한 일정' : '체크 안 한 일정'}</h3>
         <ul class="set-list">${open.map((it) => `<li><span class="set-dot c-${KIND[it.kind].color}"></span><span class="set-name"><b>${itemTitle(it)}</b><small>${planned(it)}</small></span></li>`).join('')}</ul>` : ''}
-        <p class="note">기록은 이 휴대폰에만 있어요. 앱을 지우면 같이 지워져요.</p>
+        <p class="note">${backupState() ? '앱을 지웠을 때는 복구 코드로 되살릴 수 있어요.' : '기록은 이 휴대폰에만 있어요. 앱을 지우면 같이 지워져요.'}</p>
       </div>
     </div>`);
 }
@@ -1185,6 +1189,7 @@ function openSettings() {
           ${canBuzz ? `<li><span class="set-name"><b>진동</b><small>숨쉬기 박자와 알림을 진동으로도 알려줘요</small></span>${sw('buzz', S.buzz)}</li>` : ''}
         </ul>
         ${pushSection()}
+        <div id="bk" class="bk">${backupSection()}</div>
         <h3>하루 일정</h3>
         <p class="note">안내문에 적힌 시간이에요. 병원에서 다른 시간을 알려줬다면 그대로 맞춰 주세요. 안 하는 것은 꺼 두면 돼요.</p>
         <ul class="set-list sched">${rows}</ul>
@@ -1277,6 +1282,78 @@ function pushSection() {
         ${S.pushWhy ? `<p class="note">알림을 켜지 못했어요. 잠시 뒤에 다시 해 봐요. (${S.pushWhy})</p>` : ''}
         <p class="note">알림은 늦거나 안 올 수도 있어요. 약 시간은 휴대폰 알람도 같이 맞춰 두세요.</p>
         <p class="note">알림을 켜면 일정 시간, 물 타이머 시간, 오늘 체크한 것이 알림 서버에 저장돼요. 이름은 보내지 않아요.</p>`;
+}
+
+/* ───────────────────────── backup of the records (js/backup.js) ───────────────────────── */
+
+const BACKUP_LATE = 24 * 60 * 60 * 1000; // unsent for this long: say so on the 오늘 tab
+
+const backupTime = (at) => `${dateOf(todayKey(new Date(at)))} ${fmtTime(clockOf(at))}`;
+
+function backupSection() {
+  const st = backupState();
+  if (!st && !S.bkOk) return '';
+  if (!st) {
+    return `<h3>기록 백업</h3>
+      <p class="note">지금은 기록이 이 휴대폰에만 있어요. 백업을 켜면 앱을 지우거나 휴대폰을 바꿔도 되살릴 수 있어요.</p>
+      <p class="note">소변량, 마신 물, 체크한 일정, 운동 기록과 설정을 암호화해서 서버에 저장해요. 이름은 보내지 않아요.</p>
+      <button class="btn primary" data-act="bk-on">백업 켜기</button>
+      <button class="btn ghost" data-act="bk-restore">복구 코드로 되살리기</button>`;
+  }
+  if (st.stopped) {
+    return `<h3>기록 백업</h3>
+      <p class="tip c-sun">다른 휴대폰이 이 복구 코드를 쓰고 있어서, 이 휴대폰의 백업은 멈췄어요.</p>
+      <button class="btn primary" data-act="bk-again">이 휴대폰에서 다시 백업하기</button>
+      <button class="btn ghost" data-act="bk-leave">이 휴대폰의 백업 끄기</button>`;
+  }
+  return `<h3>기록 백업</h3>
+    <p class="note">${st.dirty ? '아직 백업하지 못한 기록이 있어요. 인터넷이 되면 자동으로 해요.' : '모두 백업했어요.'}${st.at ? ` 마지막 백업: ${backupTime(st.at)}` : ''}</p>
+    <button class="btn" data-act="bk-code">복구 코드 보기</button>
+    ${st.dirty ? '<button class="btn ghost" data-act="bk-now">지금 백업하기</button>' : ''}
+    <button class="btn ghost" data-act="bk-off">백업 끄고 서버 기록 지우기</button>`;
+}
+
+/** Shown on the 오늘 tab only when the backup has stopped working, so nobody relies on it by mistake. */
+function backupWarning() {
+  const st = backupState();
+  if (!st || !(st.stopped || (st.dirty && Date.now() - st.dirty > BACKUP_LATE))) return '';
+  return `<button class="tip c-sun" data-act="settings">${ic('shield')} ${st.stopped ? '기록 백업이 멈췄어요.' : '기록을 하루 넘게 백업하지 못했어요.'} 눌러서 설정에서 확인해요</button>`;
+}
+
+onBackup(() => {
+  // only this part is drawn again: a time picker may be open elsewhere in Settings
+  if (S.overlay === 'settings' && $('#bk')) $('#bk').innerHTML = backupSection();
+});
+
+const backupPage = (title, body) => `
+    <div class="sheet">
+      <header class="ov-head"><button class="icon-btn" data-act="settings" aria-label="설정으로 돌아가기">${ic('x')}</button><h2>${title}</h2><span class="icon-btn ghost"></span></header>
+      <div class="ov-body">${body}</div>
+    </div>`;
+
+function openBackupCode() {
+  openOverlay('bk-code', backupPage('복구 코드', `
+        <p class="bk-code">${showCode(backupState().code).replace(/^(.{9})-/, '$1<br>')}</p>
+        <p class="tip c-sun">꼭 이 화면을 캡처하거나 종이에 적어 두세요. 앱을 지운 뒤에는 이 코드가 있어야만 기록을 되살릴 수 있어요.</p>
+        <p class="note">보호자도 같이 보관하면 좋아요. 코드를 아는 사람은 기록을 볼 수 있으니 다른 사람에게는 보여 주지 마세요.</p>
+        <button class="btn" data-act="bk-share">${navigator.share ? '코드 보내기' : '코드 복사하기'}</button>
+        <button class="btn primary big" data-act="settings">적어 두었어요</button>`));
+}
+
+let bkFound = null; // the copy that was looked up, until it is put on the phone
+function openBackupRestore() {
+  bkFound = null;
+  openOverlay('bk-restore', backupPage('기록 되살리기', `
+        <p>백업할 때 받은 복구 코드 16자리를 넣어 주세요.</p>
+        <input id="bk-input" class="bk-input" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="복구 코드" placeholder="0000-0000-0000-0000">
+        <button class="btn primary big" data-act="bk-find">기록 찾기</button>`));
+}
+
+async function takeBackup(found) {
+  try {
+    await backupRestore(found);
+  } catch { toast('저장하지 못했어요. 다시 눌러 주세요'); return; }
+  location.reload(); // every screen and setting starts again from the restored records
 }
 
 /* ───────────────────────── actions ───────────────────────── */
@@ -1441,6 +1518,59 @@ const actions = {
     queuePush();
     keepScroll(openSettings);
   },
+  async 'bk-on'(el) {
+    el.disabled = true;
+    el.textContent = '켜는 중이에요…';
+    let code = null;
+    try { code = await backupOn(); } catch { /* no room to store it */ }
+    if (code) { if (S.overlay === 'settings') openBackupCode(); return; }
+    toast('백업을 켜지 못했어요. 인터넷을 확인하고 다시 눌러 주세요');
+    if (S.overlay === 'settings') $('#bk').innerHTML = backupSection();
+  },
+  'bk-code': () => openBackupCode(),
+  async 'bk-share'() {
+    const text = showCode(backupState().code);
+    try {
+      if (navigator.share) await navigator.share({ text: `새콩이 복구 코드: ${text}` });
+      else { await navigator.clipboard.writeText(text); toast('코드를 복사했어요'); }
+    } catch (err) { if (err.name !== 'AbortError') toast('보내지 못했어요. 코드를 캡처해 주세요'); }
+  },
+  async 'bk-now'(el) {
+    el.disabled = true;
+    if (!(await backupSync())) toast('지금은 백업할 수 없어요. 인터넷이 되면 다시 할게요');
+  },
+  async 'bk-off'(el) {
+    if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = '한 번 더 누르면 서버 기록이 지워져요'; return; }
+    el.disabled = true;
+    const ok = await backupOff(true);
+    toast(ok ? '백업을 끄고 서버 기록을 지웠어요. 이 휴대폰의 기록은 그대로예요' : '지우지 못했어요. 인터넷을 확인하고 다시 눌러 주세요');
+    if (S.overlay === 'settings') keepScroll(openSettings);
+  },
+  async 'bk-leave'() { await backupOff(false); keepScroll(openSettings); },
+  async 'bk-again'(el) {
+    el.disabled = true;
+    const { found } = await backupFind(backupState().code);
+    if (found) { await takeBackup(found); return; }
+    toast('지금은 할 수 없어요. 인터넷을 확인하고 다시 눌러 주세요');
+    el.disabled = false;
+  },
+  'bk-restore': () => openBackupRestore(),
+  async 'bk-find'(el) {
+    const code = readCode($('#bk-input').value);
+    if (!code) { toast('코드 16자리를 다시 확인해 주세요'); return; }
+    el.disabled = true;
+    const { found, why } = await backupFind(code);
+    if (S.overlay !== 'bk-restore') return;
+    el.disabled = false;
+    if (!found) { toast(why === 'none' ? '이 코드로 저장된 기록이 없어요. 코드를 다시 확인해 주세요' : '지금은 찾을 수 없어요. 인터넷을 확인하고 다시 눌러 주세요'); return; }
+    bkFound = found;
+    openOverlay('bk-restore', backupPage('기록 되살리기', `
+        <h3>${found.days}일치 기록을 찾았어요</h3>
+        <p class="note">마지막 백업: ${backupTime(found.at)}</p>
+        <p class="tip c-sun">되살리면 앞으로 이 휴대폰에서 백업해요. 전에 쓰던 휴대폰의 백업은 멈춰요.</p>
+        <button class="btn primary big" data-act="bk-take">이 휴대폰에 되살리기</button>`));
+  },
+  async 'bk-take'(el) { el.disabled = true; await takeBackup(bkFound); el.disabled = false; },
   'reset-sched'() { store.del('sched'); queuePush(); keepScroll(openSettings); },
 };
 
@@ -1489,6 +1619,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'amount' && e.key === 'Enter') actions['amt-ok']();
+  if (e.target.id === 'bk-input' && e.key === 'Enter') $('[data-act="bk-find"]').click();
 });
 
 document.addEventListener('change', (e) => {
@@ -1505,12 +1636,14 @@ document.addEventListener('change', (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && run && !run.player.paused) actions.pause($('#p-pause'));
   if (document.hidden) quietAudio();
+  backupSync();
   // leaving: send a waiting change now. Coming back (perhaps from a reminder): show the list as it is now.
   if (document.hidden) { if (queuePush.t) sendPush(); return; }
   queuePush();
   if (!S.overlay && S.tab === 'today') renderView();
 });
 window.addEventListener('online', queuePush);
+window.addEventListener('online', backupSync);
 
 /* ───────────────────────── background ticks ───────────────────────── */
 
@@ -1573,6 +1706,13 @@ render();
 window.addEventListener('hashchange', () => {
   const tab = location.hash.slice(1);
   if (VIEWS[tab] && tab !== S.tab && !S.overlay) { S.tab = tab; render(); }
+});
+
+backupSync(); // anything left from last time
+backupReady().then((ok) => {
+  if (ok === S.bkOk) return;
+  S.bkOk = ok;
+  if (S.overlay === 'settings') $('#bk').innerHTML = backupSection();
 });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

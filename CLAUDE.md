@@ -56,7 +56,7 @@ matters more than features.
   use `ic('name')`, not an emoji or a text symbol, on screen. Only the ⚙️ button and the tab bar
   keep emoji. Do not copy characters from other apps.
 - Super easy to use: large text (17px base), tap targets of at least 44px, one main action per
-  screen, no accounts, no typing.
+  screen, no accounts, no typing (the one exception is the recovery code of the backup).
 - Medicine photos come only from the user, as files in `images/meds/` (`img`, `thumb` and
   `shown` in `MEDS`; `shown` is the product name printed under the photo). There is no
   in-app camera. Do not download product photos from the web or swap one for another: a wrong
@@ -70,7 +70,10 @@ No build step, no dependencies. Plain HTML, CSS and ES modules; all state is in
 `localStorage` under the `sk:` prefix. The only script that is run by hand is the voice
 recorder, and only when a spoken sentence changes.
 
-The one piece of backend is `api/push.js`, a single Vercel Function that sends the push
+The backend is two Vercel Functions. `api/backup.js` keeps an encrypted copy of the records for
+a phone that switched 기록 백업 on; it cannot read them, and the recovery code must never be sent to
+it or logged. A new kind of record must be added to `RECORDS` or `SETTINGS` in `js/backup.js` (and to
+`join` there), or it is not backed up. `api/push.js` sends the push
 reminders. It is optional (without its environment variables the app hides the 알림 setting)
 and it writes no wording of its own: the phone sends each notification's two lines, built in
 `js/app.js` (`pushState`) from the schedule row on screen or the water timer (`waterPush`), so the content rules apply there as
@@ -86,9 +89,11 @@ to any screen text. Its keys live only in Vercel's environment variables and `.e
 | `js/water.js` | The pouring animation of the water card |
 | `js/player.js` | Beeps (Web Audio), vibration, playback of the recorded voice, the step timer |
 | `js/push.js` | Push plumbing on the phone: permission, the push address, telling the server |
+| `js/backup.js` | Backup on the phone: recovery code, encryption, sending, restoring |
+| `api/backup.js` | Backup server (Vercel Function): one encrypted copy per recovery code |
 | `api/push.js` | Push server (Vercel Function): stores each phone's times and ticks, sends what is due when the scheduler calls it |
 | `tools/make-push-keys.mjs` | Prints the keys the push server needs (run once; see README, "Push reminders") |
-| `tools/dev-server.mjs` | Runs the app locally together with `api/push.js` (developer tool, Node 22+) |
+| `tools/dev-server.mjs` | Runs the app locally together with the functions in `api/` (developer tool, Node 22+) |
 | `audio/voice/` | Recorded sentences (MP3) and `index.json`; written by the script below |
 | `tools/make-voice.mjs` | Records the sentences in `js/say.js` with Typecast (developer tool, Node 18+) |
 | `css/app.css` | All styles and the exercise animations |
@@ -109,7 +114,7 @@ at phone width, run each exercise through to its finish screen, and check the br
 is clean. Say plainly what was and was not checked — sound and speech can only be checked by ear.
 
 Deployment is on Vercel as a static site: no framework, no build command, output directory is
-the repository root. Vercel turns `api/push.js` into a function by itself.
+the repository root. Vercel turns `api/push.js` and `api/backup.js` into functions by itself.
 
 ## Known limits
 
