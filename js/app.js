@@ -5,6 +5,7 @@
 // Do not add medical content from memory. See CLAUDE.md.
 
 import { bean, medArt, breathStage, spiroStage, gargleStage, waterTank } from './art.js';
+import { ic } from './icons.js';
 import { pourWater } from './water.js';
 import { Player, initAudio, sfx, speak, stopSpeak, loadVoice, buzz, canBuzz, holdAudio, quietAudio } from './player.js';
 import { SAY } from './say.js';
@@ -67,9 +68,10 @@ function fmtWait(mins) {
   return `${h ? `${h}시간 ` : ''}${m || !h ? `${m}분 ` : ''}뒤`;
 }
 
-function toast(msg) {
+function toast(msg, icon = '') {
   const el = $('#toast');
   el.textContent = msg;
+  if (icon) el.insertAdjacentHTML('afterbegin', ic(icon) + ' ');
   el.hidden = false;
   clearTimeout(toast.t);
   toast.t = setTimeout(() => { el.hidden = true; }, 4000);
@@ -137,7 +139,7 @@ const itemSub = (it) => (it.kind === 'meal' ? txt(KIND.meal.hint) : txt(it.when)
 
 /** Picture for a schedule row: the photo of each medicine taken then (a drawing if one has no photo). */
 function itemPic(it) {
-  if (it.kind === 'meal') return '<span class="emoji">🍚</span>';
+  if (it.kind === 'meal') return ic('rice');
   const thumbs = KIND_MEDS[it.kind].map((id) => MEDS.find((m) => m.id === id).thumb);
   if (!thumbs.every(Boolean)) return medArt(it.kind);
   return `<span class="thumbs">${thumbs.map((src) => `<img src="${src}" alt="">`).join('')}</span>`;
@@ -211,9 +213,9 @@ const roundsToday = () => Object.values(exLog().rounds).reduce((a, b) => a + b, 
 const WATER_MS = 60 * 60 * 1000; // handout: bottled water within 1 hour of opening
 const WATER_WARN_MS = 10 * 60 * 1000; // how long before the hour is up the first alert comes; not from a handout
 const WATER_SAY = {
-  soon: '💧 연 물을 마실 시간이 10분쯤 남았어요',
+  soon: '연 물을 마실 시간이 10분쯤 남았어요',
   rule: '생수는 연 뒤 1시간 안에 마셔요',
-  end: '💧 물을 연 지 1시간이 지났어요',
+  end: '물을 연 지 1시간이 지났어요',
   log: '다 마셨으면 앱에서 눌러 주세요',
 };
 const waterLeft = () => { const w = store.get('water', null); return w ? w.at + WATER_MS - Date.now() : null; };
@@ -247,12 +249,12 @@ function waterCard() {
   const n = drinks().length;
   const timer = left == null ? ''
     : late ? '<span class="water-timer late">1시간이 지났어요</span>'
-      : `<span class="water-timer">⏱ <span id="water-left">${mmss(left)}</span></span>`;
+      : `<span class="water-timer">${ic('timer')} <span id="water-left">${mmss(left)}</span></span>`;
   const open = `<button class="btn water-open" data-act="water-start">새 물 열었어요</button>`;
   // the bottle that is open is either finished or thrown away; a new one can always replace one whose hour is up
   const finish = `<div class="btn-row">
       <button class="btn ghost" data-act="water-some">마신 양 입력</button>
-      <button class="btn" data-act="water-drank">다 마셨어요 ✓</button>
+      <button class="btn" data-act="water-drank">다 마셨어요 ${ic('check')}</button>
     </div>`;
   return `<section class="water c-sky ${late ? 'alert' : ''}" id="water-card">
     <div class="water-head"><h2>오늘 마신 물</h2>${timer}</div>
@@ -262,7 +264,7 @@ function waterCard() {
         <p class="water-ml">${ml}<small> ml</small></p>
         <p class="water-goal">하루 목표 1.5~2L</p>
         <p class="water-note">${waterNote(ml)}</p>
-        ${n ? `<button class="water-undo" data-act="water-undo">↩ 되돌리기</button>` : ''}
+        ${n ? `<button class="water-undo" data-act="water-undo">${ic('undo')} 되돌리기</button>` : ''}
       </div>
     </div>
     ${left == null ? open : finish}${late ? open : ''}
@@ -281,8 +283,8 @@ function waterPush() {
   const end = w.at + WATER_MS;
   if (Date.now() > end + 30 * 60 * 1000) return []; // long over: nothing left to say
   return [
-    row('wsoon', end - WATER_WARN_MS, WATER_WARN_MS / 60000 - 1, WATER_SAY.soon, WATER_SAY.rule),
-    row('wend', end + 59999, 30, WATER_SAY.end, WATER_SAY.log), // the next whole minute, so never early
+    row('wsoon', end - WATER_WARN_MS, WATER_WARN_MS / 60000 - 1, `💧 ${WATER_SAY.soon}`, WATER_SAY.rule),
+    row('wend', end + 59999, 30, `💧 ${WATER_SAY.end}`, WATER_SAY.log), // the next whole minute, so never early
   ];
 }
 
@@ -304,6 +306,41 @@ function addWater(ml) {
   if (S.buzz) buzz(reached ? 'done' : 'check');
 }
 
+/* ───────────────────────── urine log ───────────────────────── */
+
+// When and how much, as measured and entered by the patient. The handouts say nothing about urine,
+// so the app only keeps the numbers: no goal, no "too little", no comparison with the water drunk
+// (docs/content-sources.md, Open question 13). A day runs from midnight to midnight.
+const URINE_RANGE = [1, 3000]; // what the input accepts: only there to catch a slip
+const urineOf = (day) => store.get('urine:' + day, []); // [{ id, at, ml }], earliest first
+const urineMl = (list) => list.reduce((sum, u) => sum + u.ml, 0);
+
+function urineCard() {
+  const list = urineOf(todayKey());
+  const last = list[list.length - 1];
+  return `<section class="urine c-sun" id="urine-card">
+    <h2>오늘 소변량</h2>
+    <div class="urine-row-top">
+      <div class="water-text">${last
+        ? `<p class="water-ml">${urineMl(list)}<small> ml · ${list.length}번</small></p>
+        <p class="water-goal">마지막 ${fmtTime(clockOf(last.at))} · ${last.ml}ml</p>`
+        : '<p class="water-goal">아직 기록이 없어요</p>'}</div>
+      <button class="btn" data-act="urine-add" aria-label="소변량 기록하기">기록하기</button>
+    </div>
+  </section>`;
+}
+
+const dropUrine = (id, day) => store.set('urine:' + day, urineOf(day).filter((u) => u.id !== id));
+
+/** Keeps an entry under the day of its time; `from` is the day it was under before, when it is being changed. */
+function saveUrine(entry, from) {
+  const day = todayKey(new Date(entry.at));
+  const list = urineOf(day).filter((u) => u.id !== entry.id).concat(entry).sort((a, b) => a.at - b.at);
+  if (!store.set('urine:' + day, list)) return false;
+  if (from && from !== day) dropUrine(entry.id, from);
+  return true;
+}
+
 /* ───────────────────────── medicines ───────────────────────── */
 
 // Photos are supplied by the user and kept in images/meds/ (never downloaded by the app or
@@ -313,14 +350,14 @@ function addWater(ml) {
 //   shown: what the photo shows, printed under it (see docs/content-sources.md for how each was identified)
 // A medicine with no photo falls back to a drawing, labelled as not the real appearance.
 const KIND_MEDS = { nys: ['nys'], hex: ['hex'], imm: ['tac', 'myc'], pred: ['pred'] }; // schedule row → medicines
-const BLOOD = ['💉', '피검사는 반드시 약을 먹기 전에 해요'];
+const BLOOD = ['syringe', '피검사는 반드시 약을 먹기 전에 해요'];
 const MEDS = [
   {
     id: 'tac', color: 'lav', img: 'images/meds/tac.jpg', thumb: 'images/meds/tac-s.jpg', shown: '프로그랍캡슐 1mg',
     name: '타크로리무스 (FK)', brand: '프로그랍 · 타크로벨', tag: '면역억제제',
     rules: [
-      ['⏰', () => `간격을 지켜 규칙적으로: ${timesOf('imm')}`],
-      ['🍽️', '반드시 빈속에 먹어요 — 식후 2시간, 식전 1시간'],
+      ['clock', () => `간격을 지켜 규칙적으로: ${timesOf('imm')}`],
+      ['meal', '반드시 빈속에 먹어요 — 식후 2시간, 식전 1시간'],
       BLOOD,
     ],
   },
@@ -328,9 +365,9 @@ const MEDS = [
     id: 'myc', color: 'lav', img: 'images/meds/myc.jpg', thumb: 'images/meds/myc-s.jpg', shown: '마이렙트정 500mg',
     name: '마이코페놀레이트', brand: '셀셉트 · 마이폴틱 · 마이렙트', tag: '면역억제제',
     rules: [
-      ['⏰', () => `타크로리무스를 먹는 환자는 같은 시간에: ${timesOf('imm')}`],
-      ['🍽️', '셀셉트는 빈속을 권장하고, 마이폴틱은 식사와 상관없이 먹을 수 있어요 (제조회사 안내)'],
-      ['🚫', '다른 약, 특히 제산제와 함께 먹으면 효과가 줄어요'],
+      ['clock', () => `타크로리무스를 먹는 환자는 같은 시간에: ${timesOf('imm')}`],
+      ['meal', '셀셉트는 빈속을 권장하고, 마이폴틱은 식사와 상관없이 먹을 수 있어요 (제조회사 안내)'],
+      ['ban', '다른 약, 특히 제산제와 함께 먹으면 효과가 줄어요'],
       BLOOD,
     ],
   },
@@ -338,28 +375,28 @@ const MEDS = [
     id: 'pred', color: 'pink', img: 'images/meds/pred.jpg', thumb: 'images/meds/pred-s.jpg', shown: '소론도정 (프레드니솔론 5mg)',
     name: '프레드니솔론 (PD)', brand: '스테로이드 제제', tag: '면역억제제',
     rules: [
-      ['🌅', '하루 한 번 먹을 때는 아침 식사 바로 뒤에 먹어요'],
-      ['🛡️', '위장장애를 줄이기 위해서예요'],
+      ['sunrise', '하루 한 번 먹을 때는 아침 식사 바로 뒤에 먹어요'],
+      ['shield', '위장장애를 줄이기 위해서예요'],
     ],
   },
   {
     id: 'nys', color: 'sun', img: 'images/meds/nys.jpg', thumb: 'images/meds/nys-s.jpg', shown: '제이티 니스타틴 시럽', timer: 'nys',
     name: '니스타틴 가글', brand: '노란색 용액', tag: '입안 소독',
     rules: [
-      ['❄️', '냉장고에 보관해요'],
-      ['🥄', '5cc를 입안에 골고루 퍼지게 약 1분 동안 머금어요'],
-      ['✅', '뱉거나 삼켜요 (삼켜도 몸에 해롭지 않아요)'],
-      ['⏰', () => timesOf('nys')],
+      ['cold', '냉장고에 보관해요'],
+      ['spoon', '5cc를 입안에 골고루 퍼지게 약 1분 동안 머금어요'],
+      ['ok', '뱉거나 삼켜요 (삼켜도 몸에 해롭지 않아요)'],
+      ['clock', () => timesOf('nys')],
     ],
   },
   {
     id: 'hex', color: 'brown', img: 'images/meds/hex.jpg', thumb: 'images/meds/hex-s.jpg', shown: '헥사메딘', timer: 'hex',
     name: '헥사메딘 가글', brand: '갈색 병의 무색 용액', tag: '입안 소독',
     rules: [
-      ['🏠', '실온에 보관할 수 있어요'],
-      ['🥄', '15cc를 약 30초 동안 머금어요'],
-      ['🚰', '머금은 뒤 뱉어 내요'],
-      ['⏰', () => `식사 후 양치질한 뒤: ${timesOf('hex')}`],
+      ['home', '실온에 보관할 수 있어요'],
+      ['spoon', '15cc를 약 30초 동안 머금어요'],
+      ['spit', '머금은 뒤 뱉어 내요'],
+      ['clock', () => `식사 후 양치질한 뒤: ${timesOf('hex')}`],
     ],
   },
 ];
@@ -545,8 +582,8 @@ function viewToday() {
     // 했어요, for someone who closes the timer and rinses without it.
     const rinse = it.kind === 'nys' || it.kind === 'hex';
     const button = rinse && !begun(it.id)
-      ? `<button class="btn primary" data-act="play" data-ex="${it.kind}" data-from="${it.id}">시작 ▶</button>`
-      : `<button class="btn primary" data-act="check" data-id="${it.id}">했어요 ✓</button>`;
+      ? `<button class="btn primary" data-act="play" data-ex="${it.kind}" data-from="${it.id}">시작 ${ic('play')}</button>`
+      : `<button class="btn primary" data-act="check" data-id="${it.id}">했어요 ${ic('check')}</button>`;
     const sub = it.kind === 'meal' ? itemSub(it) : it.follows ? txt(k.hint) : `${itemSub(it)}<br>${txt(k.hint)}`;
     focusCard = `
       <section class="focus c-${k.color} ${due ? 'due' : ''}">
@@ -577,7 +614,7 @@ function viewToday() {
         <span class="tl-time">${timeCell(it)}</span>
         <span class="tl-pic">${itemPic(it)}</span>
         <span class="tl-text"><b>${itemTitle(it)}</b><small>${note}</small></span>
-        <span class="tl-check" aria-hidden="true">✓</span>
+        <span class="tl-check" aria-hidden="true">${ic('check')}</span>
       </button></li>`;
   }).join('');
 
@@ -590,7 +627,8 @@ function viewToday() {
     </section>
     ${focusCard}
     ${waterCard()}
-    <div class="sec-row"><h3 class="sec-title">오늘 일정</h3><button class="btn small" data-act="record">📒 기록 보기</button></div>
+    ${urineCard()}
+    <div class="sec-row"><h3 class="sec-title">오늘 일정</h3><button class="btn small" data-act="record">${ic('book')} 기록 보기</button></div>
     <ul class="timeline">${rows}</ul>
     <p class="note center">시간은 ⚙️ 설정에서 병원이 알려준 대로 바꿀 수 있어요.</p>`;
 }
@@ -600,7 +638,7 @@ function viewMove() {
   const card = (ex, art, sub) => `
     <button class="ex-card c-${HOWTO[ex].color}" data-act="prep" data-ex="${ex}">
       <div class="ex-art">${art}</div>
-      <div class="ex-text"><h2>${txt(HOWTO[ex].title)}</h2><p>${sub}</p><span class="btn primary">시작 ▶</span></div>
+      <div class="ex-text"><h2>${txt(HOWTO[ex].title)}</h2><p>${sub}</p><span class="btn primary">시작 ${ic('play')}</span></div>
     </button>`;
   return `
     <h1 class="page-title">숨쉬기 운동</h1>
@@ -629,8 +667,8 @@ function viewMeds() {
       ${m.img
         ? `<figure class="med-photo"><img src="${m.img}" alt="${m.shown} 사진" loading="lazy"><figcaption>사진: ${m.shown}</figcaption></figure>`
         : `<p class="pic-note">그림은 실제 약 모양과 달라요.</p>`}
-      <ul class="rules">${m.rules.map(([e, text]) => `<li><span class="emoji">${e}</span><span>${txt(text)}</span></li>`).join('')}</ul>
-      ${m.timer ? `<div class="med-actions"><button class="btn primary" data-act="play" data-ex="${m.timer}">⏱ ${m.timer === 'nys' ? '1분 타이머' : '30초 타이머'}</button></div>` : ''}
+      <ul class="rules">${m.rules.map(([e, text]) => `<li><span class="emoji">${ic(e)}</span><span>${txt(text)}</span></li>`).join('')}</ul>
+      ${m.timer ? `<div class="med-actions"><button class="btn primary" data-act="play" data-ex="${m.timer}">${ic('timer')} ${m.timer === 'nys' ? '1분 타이머' : '30초 타이머'}</button></div>` : ''}
     </section>`;
   };
   // two halves, switched with the buttons under the title: the pills, and the mouth rinses
@@ -641,16 +679,16 @@ function viewMeds() {
         '그래서 입안에 원래 있는 박테리아와 곰팡이균도 상기도 감염의 원인이 돼요.',
         '이를 막으려고 입안을 깨끗하게 소독해요.',
       ])}
-      <p class="tip c-sun">🔍 받은 가글이 사진과 다르게 생겼으면, 쓰기 전에 간호사에게 물어봐요.</p>`
+      <p class="tip c-sun">${ic('search')} 받은 가글이 사진과 다르게 생겼으면, 쓰기 전에 간호사에게 물어봐요.</p>`
     : `${why('lav', '면역억제제는 왜 먹나요?', [
         '이식한 신장에는 거부반응이 나타날 수 있어요.',
         '이 거부반응을 억제하려고 면역억제제를 써요.',
         '신장이식 뒤 계속 평생 먹어요.',
       ])}
-      <p class="tip c-sun">🔍 받은 약이 사진과 다르게 생겼으면, 먹기 전에 간호사에게 물어봐요.</p>`;
+      <p class="tip c-sun">${ic('search')} 받은 약이 사진과 다르게 생겼으면, 먹기 전에 간호사에게 물어봐요.</p>`;
   return `
     <h1 class="page-title">약과 가글</h1>
-    <div class="subtabs">${seg('medtab', S.medTab, [['pill', '💊 약'], ['rinse', '🧴 가글']])}</div>
+    <div class="subtabs">${seg('medtab', S.medTab, [['pill', `${ic('pill')} 약`], ['rinse', `${ic('bottle')} 가글`]])}</div>
     ${body}
     ${MEDS.filter((m) => !!m.timer === rinse).map(card).join('')}
     <p class="note center">약을 놓쳤거나 헷갈리면 마음대로 정하지 말고 병원에 물어보세요.</p>`;
@@ -658,32 +696,32 @@ function viewMeds() {
 
 const FOOD = {
   rules: [
-    ['🔥', '모든 음식은 완전히 익혀요. 익히지 않은 음식은 먹지 않아요'],
-    ['♨️', '냉장고에 둔 음식도 먹기 전에 다시 한 번 완전히 데워요'],
-    ['🧼', '식사 준비 전과 식사 전에는 항상 손을 깨끗이 씻어요'],
-    ['🍽️', '조리기구와 그릇은 모두 열로 소독해요'],
-    ['🥗', '영양을 골고루 챙기고, 너무 가려 먹어서 입맛을 잃지 않게 해요'],
+    ['fire', '모든 음식은 완전히 익혀요. 익히지 않은 음식은 먹지 않아요'],
+    ['steam', '냉장고에 둔 음식도 먹기 전에 다시 한 번 완전히 데워요'],
+    ['soap', '식사 준비 전과 식사 전에는 항상 손을 깨끗이 씻어요'],
+    ['meal', '조리기구와 그릇은 모두 열로 소독해요'],
+    ['salad', '영양을 골고루 챙기고, 너무 가려 먹어서 입맛을 잃지 않게 해요'],
   ],
   no: [
-    ['🥩', '생고기 · 덜 익힌 고기'],
-    ['🍣', '생선회'],
-    ['🦪', '익히지 않은 해산물'],
-    ['🥚', '날계란 · 덜 익은 계란'],
-    ['🥛', '생우유'],
-    ['📅', '유통기한이 지난 식품'],
-    ['🕒', '조리한 뒤 상온에 오래 둔 음식'],
-    ['🦠', '유통 · 조리 · 보관이 위생적이지 않은 식품'],
+    ['meat', '생고기 · 덜 익힌 고기'],
+    ['fish', '생선회'],
+    ['shell', '익히지 않은 해산물'],
+    ['egg', '날계란 · 덜 익은 계란'],
+    ['milk', '생우유'],
+    ['calendar', '유통기한이 지난 식품'],
+    ['clock', '조리한 뒤 상온에 오래 둔 음식'],
+    ['germ', '유통 · 조리 · 보관이 위생적이지 않은 식품'],
   ],
   ok: [
-    ['🍲', '완전히 익힌 음식'],
-    ['🥡', '포장 주문 음식 (조리 · 보관이 위생적이라면)'],
-    ['🏠', '집에서 해 오는 음식 (조리 · 보관이 위생적이라면)'],
-    ['💧', '끓인 물 · 생수 (연 뒤 1시간 안에)'],
+    ['pot', '완전히 익힌 음식'],
+    ['box', '포장 주문 음식 (조리 · 보관이 위생적이라면)'],
+    ['home', '집에서 해 오는 음식 (조리 · 보관이 위생적이라면)'],
+    ['drop', '끓인 물 · 생수 (연 뒤 1시간 안에)'],
   ],
 };
 
 function viewFood() {
-  const tiles = (arr, cls, mark) => `<div class="tiles">${arr.map(([e, text]) => `<div class="tile ${cls}"><span class="tile-emoji">${e}<i>${mark}</i></span><span>${txt(text)}</span></div>`).join('')}</div>`;
+  const tiles = (arr, cls, mark) => `<div class="tiles">${arr.map(([e, text]) => `<div class="tile ${cls}"><span class="tile-emoji">${ic(e)}<i>${ic(mark)}</i></span><span>${txt(text)}</span></div>`).join('')}</div>`;
   return `
     <h1 class="page-title">음식 (저균식)</h1>
     ${why('mint', '저균식이란?', [
@@ -691,52 +729,52 @@ function viewFood() {
       '익히지 않은 음식은 미생물 감염의 위험이 커서 제한해요.',
     ])}
     <section class="card"><h3>꼭 지켜요</h3>
-      <ul class="rules">${FOOD.rules.map(([e, text]) => `<li><span class="emoji">${e}</span><span>${txt(text)}</span></li>`).join('')}</ul></section>
-    <h3 class="sec-title no">✕ 먹지 않아요</h3>
-    ${tiles(FOOD.no, 'no', '✕')}
-    <h3 class="sec-title ok">✓ 먹어도 돼요</h3>
-    ${tiles(FOOD.ok, 'ok', '✓')}
+      <ul class="rules">${FOOD.rules.map(([e, text]) => `<li><span class="emoji">${ic(e)}</span><span>${txt(text)}</span></li>`).join('')}</ul></section>
+    <h3 class="sec-title no">${ic('x')} 먹지 않아요</h3>
+    ${tiles(FOOD.no, 'no', 'x')}
+    <h3 class="sec-title ok">${ic('check')} 먹어도 돼요</h3>
+    ${tiles(FOOD.ok, 'ok', 'check')}
     <section class="card soft">
       <ul class="rules">
-        <li><span class="emoji">🗓️</span><span>보통 수술 뒤 6개월 동안 제한해요. 교수님마다 다를 수 있으니 외래에서 경과를 보면서 상의해요.</span></li>
-        <li><span class="emoji">🩸</span><span>당뇨 등 다른 식사 제한이 있으면 달라질 수 있어요.</span></li>
-        <li><span class="emoji">🙋</span><span>헷갈리는 음식은 먹기 전에 간호사에게 물어봐요.</span></li>
+        <li><span class="emoji">${ic('calendar')}</span><span>보통 수술 뒤 6개월 동안 제한해요. 교수님마다 다를 수 있으니 외래에서 경과를 보면서 상의해요.</span></li>
+        <li><span class="emoji">${ic('blood')}</span><span>당뇨 등 다른 식사 제한이 있으면 달라질 수 있어요.</span></li>
+        <li><span class="emoji">${ic('ask')}</span><span>헷갈리는 음식은 먹기 전에 간호사에게 물어봐요.</span></li>
       </ul>
     </section>`;
 }
 
 const CARE = [
-  ['😷', 'sky', '마스크', [
+  ['mask', 'sky', '마스크', [
     '면역억제제를 쓸 때는 감기 같은 상기도 감염이 가장 흔해요',
     '그래서 입원해 있는 동안에는 계속 마스크를 써서 균을 막아요',
     '퇴원 뒤에는 안 써도 되지만, 외출할 때 특히 사람이 많이 모이는 곳에서는 쓰는 것이 좋아요',
     '보호자도 마스크를 써요 (보호자의 균이 환자에게 옮지 않게)',
   ]],
-  ['🧼', 'mint', '손 씻기', [
+  ['soap', 'mint', '손 씻기', [
     '보호자는 환자와 닿기 전에 꼭 손을 닦아요',
     '식사 준비 전과 식사 전에는 항상 손을 깨끗이 씻어요',
   ]],
-  ['🚪', 'pink', '면회', [
+  ['door', 'pink', '면회', [
     '상주하는 보호자 말고는 면회할 수 없어요',
     '부득이하게 면회가 필요하면 미리 간호사실에 물어봐요',
     '감기나 전염성 질환이 있는 사람은 절대 면회할 수 없어요',
     '환자가 면회객에게서 균에 감염되는 것을 막기 위해서예요',
   ]],
-  ['💧', 'sky', '마시는 물', [
+  ['drop', 'sky', '마시는 물', [
     '끓인 물을 마셔요 (입원 중에는 300cc 생수)',
     '생수는 연 뒤 1시간 안에 마셔요',
     '외출할 때도 물을 준비해서 가지고 다녀요',
   ]],
-  ['🧹', 'sun', '주변 정리', [
+  ['broom', 'sun', '주변 정리', [
     '주변을 언제나 깨끗하게 정리 정돈해요',
   ]],
-  ['💊', 'lav', '면역억제제', [
+  ['pill', 'lav', '면역억제제', [
     '신장이식 뒤 평생 계속 먹어요',
     '항상 감염에서 나를 보호하도록 주의해요',
     '병원은 여러 가지 질병을 가진 환자들이 모여 있는 곳이니 각별히 조심해요',
     '피검사는 반드시 약을 먹기 전에 해요',
   ]],
-  ['🪥', 'brown', '가글 (입안 소독)', [
+  ['brush', 'brown', '가글 (입안 소독)', [
     '헥사메딘 가글액으로 입안을 헹궈, 입안의 박테리아와 곰팡이균을 살균하고 줄여요',
     '입을 헹구는 것은 퇴원할 때 의사가 알려준 기간 동안만 하면 돼요',
   ]],
@@ -751,7 +789,7 @@ function viewCare() {
     ])}
     ${CARE.map(([e, color, title, lines], i) => `
       <section class="care c-${color}">
-        <div class="care-head"><span class="care-emoji">${e}</span><h2>${txt(title)}</h2></div>
+        <div class="care-head"><span class="care-emoji">${ic(e)}</span><h2>${txt(title)}</h2></div>
         <ul>${lines.map((l) => `<li>${txt(l)}</li>`).join('')}</ul>
       </section>${i === 3 ? waterCard() : ''}`).join('')}
     <p class="note center">이 앱은 병원 안내문을 쉽게 정리한 도우미예요. 의료진의 말이 항상 먼저예요.</p>`;
@@ -765,7 +803,7 @@ function viewCare() {
 const whyOpen = new Set();
 function why(color, title, lines) {
   return `<details class="why c-${color}" data-why="${title}" ${whyOpen.has(title) ? 'open' : ''}>
-    <summary><span>💡 ${title}</span><i aria-hidden="true"></i></summary>
+    <summary><span>${ic('bulb')} ${title}</span><i aria-hidden="true"></i></summary>
     ${lines.map((l) => `<p>${l}</p>`).join('')}
   </details>`;
 }
@@ -828,16 +866,16 @@ function openPrep(ex) {
     : '';
   openOverlay('prep', `
     <div class="sheet c-${h.color}" data-ex="${ex}">
-      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">✕</button><h2>${txt(h.title)}</h2><span class="icon-btn ghost"></span></header>
+      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">${ic('x')}</button><h2>${txt(h.title)}</h2><span class="icon-btn ghost"></span></header>
       <div class="ov-body">
         <p class="lead">${txt(h.why)}</p>
-        ${h.tip ? `<p class="tip">💡 ${txt(h.tip)}</p>` : ''}
+        ${h.tip ? `<p class="tip">${ic('bulb')} ${txt(h.tip)}</p>` : ''}
         ${h.pose ? `<section class="pose-card"><h3>자세</h3>${h.pose.art()}<ol>${h.pose.lines.map((text, i) => `<li><div class="step-text"><b>${i + 1}</b><span>${text}</span></div></li>`).join('')}</ol></section>` : ''}
         <ol class="steps">${h.steps.map(([art, text], i) => `<li><div class="step-pic">${art()}</div><div class="step-text"><b>${i + 1 + first}</b><span>${txt(text)}</span></div></li>`).join('')}</ol>
         ${option}
         <p class="note">${txt(h.note)}</p>
       </div>
-      <footer class="ov-foot"><button class="btn primary big" data-act="play" data-ex="${ex}">시작하기 ▶</button></footer>
+      <footer class="ov-foot"><button class="btn primary big" data-act="play" data-ex="${ex}">시작하기 ${ic('play')}</button></footer>
     </div>`);
 }
 
@@ -850,19 +888,19 @@ function startPlay(ex, from) {
   initAudio();
   const def = EX[ex]();
   if (S.voice) loadVoice([...def.steps.map((s) => s.say), SAY.done, SAY.nysDone, SAY.hexDone]); // have the recordings ready before they are needed
-  const pauseBtn = `<button class="btn ghost big" data-act="pause" id="p-pause">⏸ 잠깐 멈춤</button>`;
+  const pauseBtn = `<button class="btn ghost big" data-act="pause" id="p-pause">${ic('pause')} 잠깐 멈춤</button>`;
   openOverlay('play', `
     <div class="player c-${def.color}" id="player">
       <header class="ov-head">
-        <button class="icon-btn" data-act="close" aria-label="그만하기">✕</button>
+        <button class="icon-btn" data-act="close" aria-label="그만하기">${ic('x')}</button>
         <div class="p-count" id="p-count"></div>
-        <button class="icon-btn" data-act="mute" id="p-mute" aria-label="소리">${S.sound || S.voice ? '🔊' : '🔇'}</button>
+        <button class="icon-btn" data-act="mute" id="p-mute" aria-label="소리">${ic(S.sound || S.voice ? 'sound' : 'mute')}</button>
       </header>
       <div class="stage" id="p-stage"></div>
       <div class="p-text"><h2 id="p-title" aria-live="polite"></h2><p id="p-sub"></p></div>
       <div class="p-timer"><div class="p-num" id="p-num"></div><div class="p-bar" id="p-bar"></div></div>
       <footer class="ov-foot">${def.openEnded
-        ? `<div class="btn-row">${pauseBtn}<button class="btn primary big" data-act="finish">끝내기 ✓</button></div>`
+        ? `<div class="btn-row">${pauseBtn}<button class="btn primary big" data-act="finish">끝내기 ${ic('check')}</button></div>`
         : pauseBtn}</footer>
     </div>`);
   const root = $('#player');
@@ -908,11 +946,11 @@ function finishPlay() {
   keepAwake(false);
   openOverlay('done', `
     <div class="done c-${def.color}">
-      <div class="done-art">${bean('cheer')}<span class="spark s1">✨</span><span class="spark s2">⭐</span><span class="spark s3">✨</span></div>
+      <div class="done-art">${bean('cheer')}<span class="spark s1">${ic('spark')}</span><span class="spark s2">${ic('star')}</span><span class="spark s3">${ic('spark')}</span></div>
       <h2>${res.noAgain ? '다 됐어요!' : '잘했어요!'}</h2>
       <p>${res.msg}</p>
       <div class="done-btns">
-        ${res.noAgain ? '' : `<button class="btn primary big" data-act="play" data-ex="${ex}">한 번 더 ↻</button>`}
+        ${res.noAgain ? '' : `<button class="btn primary big" data-act="play" data-ex="${ex}">한 번 더 ${ic('again')}</button>`}
         <button class="btn ${res.noAgain ? 'primary' : 'ghost'} big" data-act="close">끝내기</button>
       </div>
     </div>`);
@@ -924,20 +962,21 @@ function finishPlay() {
 // big the patient's bottle is ('size', remembered). Quick picks and −/+ come first, so typing
 // is never needed.
 const amountNow = () => Number($('#amount')?.value || 0);
-const amountRange = () => ($('#amount').dataset.mode === 'size' ? BOTTLE_RANGE : [1, bottleMl()]);
+const amountMode = () => $('#amount').dataset.mode; // 'some', 'size', or 'urine' (openUrine)
+const amountRange = () => ({ size: BOTTLE_RANGE, urine: URINE_RANGE })[amountMode()] || [1, bottleMl()];
 function amountProblem() {
   const [min, max] = amountRange();
   const ml = amountNow();
   if (!ml) return '양을 입력해 주세요';
   if (ml < min) return `${min}ml보다 적어요`;
-  if (ml > max) return $('#amount').dataset.mode === 'size' ? `${max}ml보다 많아요` : `한 병(${max}ml)보다 많아요`;
-  return '';
+  if (ml > max) return amountMode() === 'some' ? `한 병(${max}ml)보다 많아요` : `${max}ml보다 많아요`;
+  return amountMode() === 'urine' ? urineTimeProblem() : '';
 }
 function checkAmount() {
   const problem = amountProblem();
   const note = $('#amount-note');
   note.textContent = problem || note.dataset.hint;
-  note.classList.toggle('bad', !!problem);
+  note.classList.toggle('bad', !!problem && !(amountMode() === 'urine' && !amountNow())); // the urine field starts empty: not a mistake yet
   $('#amount-ok').disabled = !!problem;
   document.querySelectorAll('.amount-picks .btn').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === amountNow()));
 }
@@ -953,11 +992,11 @@ function openAmount(mode) {
     : [[200, ''], [300, ''], [330, ''], [500, '']];
   openOverlay('amount', `
     <div class="modal c-sky" role="dialog" aria-modal="true" aria-labelledby="amount-title">
-      <div class="modal-head"><h2 id="amount-title">${some ? '얼마나 마셨어요?' : '한 병은 몇 ml예요?'}</h2><button class="icon-btn" data-act="close" aria-label="닫기">✕</button></div>
+      <div class="modal-head"><h2 id="amount-title">${some ? '얼마나 마셨어요?' : '한 병은 몇 ml예요?'}</h2><button class="icon-btn" data-act="close" aria-label="닫기">${ic('x')}</button></div>
       <div class="amount-row">
-        <button class="icon-btn" data-act="amt-step" data-v="-1" aria-label="10ml 줄이기">−</button>
+        <button class="icon-btn" data-act="amt-step" data-v="-1" aria-label="10ml 줄이기">${ic('minus')}</button>
         <label><input id="amount" data-mode="${mode}" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="물의 양 (ml)" value="${some ? Math.round(size / 2) : size}"><span>ml</span></label>
-        <button class="icon-btn" data-act="amt-step" data-v="1" aria-label="10ml 늘리기">+</button>
+        <button class="icon-btn" data-act="amt-step" data-v="1" aria-label="10ml 늘리기">${ic('plus')}</button>
       </div>
       <div class="amount-picks">${picks.map(([ml, label]) => `<button class="btn" data-act="amt-set" data-v="${ml}">${label ? `<small>${label}</small>` : ''}${ml}ml</button>`).join('')}</div>
       <p class="amount-note" id="amount-note" role="status" data-hint="${some ? '기록하면 이 병의 타이머는 꺼져요' : '이미 기록한 물은 바뀌지 않아요'}"></p>
@@ -966,11 +1005,96 @@ function openAmount(mode) {
   checkAmount();
 }
 
+/* ── entering, changing and deleting an amount of urine ── */
+
+let urineEdit = null; // the entry being changed and the day it is kept under: { id, day }; null for a new one
+
+// The date and the time look the same: the words in the middle, the icon on the right, and the
+// phone's own picker unseen on top, so a tap anywhere on the field opens it.
+const pickText = {
+  date: (v) => { if (!v) return '날짜'; const d = dayAt(v); return `${d.getMonth() + 1}월 ${d.getDate()}일`; },
+  time: (v) => { if (!v) return '시간'; const [h, m] = v.split(':').map(Number); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${pad(m)}`; },
+};
+const pick = (type, icon, label, value, attrs = '') => `<label class="pick"><span>${pickText[type](value)}</span>${ic(icon)}
+          <input id="urine-${type}" type="${type}" aria-label="${label}" value="${value}" ${attrs}></label>`;
+
+function urineAt() {
+  const day = $('#urine-date').value;
+  const time = $('#urine-time').value;
+  if (!day || !/^\d\d:\d\d/.test(time)) return null;
+  const [h, m] = time.split(':').map(Number);
+  const d = dayAt(day);
+  d.setHours(h, m, 0, 0);
+  return d.getTime();
+}
+function urineTimeProblem() {
+  const at = urineAt();
+  if (at == null) return $('#urine-date').value ? '시간을 골라 주세요' : '날짜를 골라 주세요';
+  return at > Date.now() ? '아직 오지 않은 시간이에요' : '';
+}
+
+/** The amount starts empty, so a number that was not measured is never saved by one tap too many. */
+function openUrine(entry = null, day = todayKey()) {
+  urineEdit = entry && { id: entry.id, day };
+  openOverlay('urine', `
+    <div class="modal c-sun" role="dialog" aria-modal="true" aria-labelledby="amount-title">
+      <div class="modal-head"><h2 id="amount-title">${entry ? '소변 기록 고치기' : '소변량 기록하기'}</h2><button class="icon-btn" data-act="urine-close" aria-label="닫기">${ic('x')}</button></div>
+      <div class="urine-when">
+        ${pick('date', 'calendar', '소변 본 날짜', day, `max="${todayKey()}"`)}
+        ${pick('time', 'clock', '소변 본 시간', clockOf(entry ? entry.at : Date.now()))}
+      </div>
+      <div class="amount-row">
+        <button class="icon-btn" data-act="amt-step" data-v="-1" aria-label="10ml 줄이기">${ic('minus')}</button>
+        <label><input id="amount" data-mode="urine" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="소변량 (ml)" value="${entry ? entry.ml : ''}"><span>ml</span></label>
+        <button class="icon-btn" data-act="amt-step" data-v="1" aria-label="10ml 늘리기">${ic('plus')}</button>
+      </div>
+      <div class="amount-picks">${[100, 200, 300, 400].map((ml) => `<button class="btn" data-act="amt-set" data-v="${ml}">${ml}ml</button>`).join('')}</div>
+      <p class="amount-note" id="amount-note" role="status" data-hint="시간과 양이 맞는지 확인해 주세요"></p>
+      <button class="btn primary big" id="amount-ok" data-act="amt-ok">${entry ? '저장하기' : '기록하기'}</button>
+      ${entry ? '<button class="btn ghost" data-act="urine-del">이 기록 지우기</button>' : ''}
+    </div>`, true);
+  checkAmount();
+}
+
+function openUrineList(day) {
+  const list = urineOf(day);
+  openOverlay('urine-list', `
+    <div class="sheet">
+      <header class="ov-head"><button class="icon-btn" data-act="record" data-day="${day}" aria-label="기록 보기로 돌아가기">${ic('x')}</button><h2>소변 기록</h2><span class="icon-btn ghost"></span></header>
+      <div class="ov-body">
+        <h3>${dateOf(day)}${list.length ? ` · ${urineMl(list)}ml · ${list.length}번` : ''}</h3>
+        ${list.length
+          ? `<p class="note">고치거나 지울 기록을 눌러 주세요.</p>
+        <ul class="set-list">${list.map((u) => `<li><button class="urine-row" data-act="urine-edit" data-day="${day}" data-id="${u.id}"><span class="set-dot c-sun"></span><span class="set-name"><b>${u.ml}ml</b></span><span class="rec-time">${fmtTime(clockOf(u.at))}</span><span aria-hidden="true">${ic('edit')}</span></button></li>`).join('')}</ul>`
+          : '<p class="note">아직 기록이 없어요.</p>'}
+      </div>
+    </div>`);
+}
+
+/** Leaves the input: back to the list if a kept entry was open, otherwise to the 오늘 tab. */
+function closeUrine() {
+  const back = urineEdit?.day;
+  urineEdit = null;
+  closeOverlay();
+  if (back) openUrineList(back);
+}
+
+function submitUrine() {
+  const at = urineAt();
+  const day = todayKey(new Date(at));
+  if (!saveUrine({ id: urineEdit?.id ?? Date.now(), at, ml: amountNow() }, urineEdit?.day)) { toast('저장하지 못했어요. 다시 눌러 주세요'); return; }
+  initAudio();
+  if (S.sound) sfx.soft();
+  if (S.buzz) buzz('check');
+  if (day !== (urineEdit?.day ?? todayKey())) toast(`${dateOf(day)} 기록에 저장했어요`);
+  closeUrine();
+}
+
 /* ── the record: what was done on a day ── */
 
-// Read straight from what the app already keeps for each day (done:, drunk:, log:). It only says
+// Read straight from what the app already keeps for each day (done:, drunk:, urine:, log:). It only says
 // what was ticked in the app, and when; a row with no tick is not proof that it was not done.
-const RECORD_KEYS = /^sk:(?:done|drunk|log):(\d{4}-\d\d-\d\d)$/;
+const RECORD_KEYS = /^sk:(?:done|drunk|urine|log):(\d{4}-\d\d-\d\d)$/;
 
 /** The first day anything was kept (today, if nothing was). */
 function firstDay() {
@@ -988,6 +1112,8 @@ const dayAt = (key) => { const [y, m, d] = key.split('-').map(Number); return ne
 const dayMove = (key, by) => { const d = dayAt(key); d.setDate(d.getDate() + by); return todayKey(d); };
 const clockOf = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
+const dateOf = (day) => { const d = dayAt(day); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`; };
+
 const planned = (it) => (it.t ? `일정 ${fmtTime(it.t)}` : it.between ? '두 가글 시간 사이' : txt(it.when));
 
 function openRecord(day) {
@@ -995,6 +1121,7 @@ function openRecord(day) {
   const isToday = day === today;
   const done = store.get('done:' + day, {});
   const water = store.get('drunk:' + day, []);
+  const urine = urineOf(day);
   const log = store.get('log:' + day, { rounds: {}, spiro: 0 });
   const sched = allItems().filter((it) => it.on || done[it.id]); // a row switched off later still shows if it was ticked
   const ticked = sched.filter((it) => done[it.id]);
@@ -1005,30 +1132,31 @@ function openRecord(day) {
   const did = [
     ...ticked.map((it) => ({ at: done[it.id], color: KIND[it.kind].color, name: itemTitle(it), sub: planned(it) })),
     ...water.map((d) => ({ at: d.at, color: 'sky', name: `물 ${d.ml}ml`, sub: d.ml < (d.size || BOTTLE_ML) ? `${d.size || BOTTLE_ML}ml 병에서` : '한 병' })),
+    ...urine.map((u) => ({ at: u.at, color: 'sun', name: `소변 ${u.ml}ml`, sub: '입력한 시간' })),
   ].sort((a, b) => a.at - b.at);
 
   const tile = (color, label, value) => `<li class="c-${color}"><small>${label}</small><b>${value}</b></li>`;
-  const d = dayAt(day);
-  const date = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
   openOverlay('record', `
     <div class="sheet">
-      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">✕</button><h2>기록</h2><span class="icon-btn ghost"></span></header>
+      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">${ic('x')}</button><h2>기록</h2><span class="icon-btn ghost"></span></header>
       <div class="ov-body">
         <div class="day-nav">
-          <button class="icon-btn" data-act="record" data-day="${dayMove(day, -1)}" aria-label="전날" ${day <= firstDay() ? 'disabled' : ''}>◀</button>
-          <div><b>${date}</b><small>${isToday ? '오늘' : day === dayMove(today, -1) ? '어제' : ''}</small></div>
-          <button class="icon-btn" data-act="record" data-day="${dayMove(day, 1)}" aria-label="다음 날" ${isToday ? 'disabled' : ''}>▶</button>
+          <button class="icon-btn" data-act="record" data-day="${dayMove(day, -1)}" aria-label="전날" ${day <= firstDay() ? 'disabled' : ''}>${ic('prev')}</button>
+          <div><b>${dateOf(day)}</b><small>${isToday ? '오늘' : day === dayMove(today, -1) ? '어제' : ''}</small></div>
+          <button class="icon-btn" data-act="record" data-day="${dayMove(day, 1)}" aria-label="다음 날" ${isToday ? 'disabled' : ''}>${ic('next')}</button>
         </div>
         <ul class="rec-tiles">
           ${tile('mint', '체크한 일정', `${ticked.length} / ${sched.length}`)}
           ${tile('sky', '마신 물', `${ml}ml`)}
+          ${tile('sun', '소변량', urine.length ? `${urineMl(urine)}ml · ${urine.length}번` : '기록 없음')}
           ${tile('lav', '심호흡과 기침', `${rounds}세트`)}
           ${tile('sun', '인스피로미터', `${log.spiro || 0}번`)}
         </ul>
         <h3>한 일</h3>
         ${did.length
           ? `<ul class="set-list">${did.map((r) => `<li><span class="set-dot c-${r.color}"></span><span class="set-name"><b>${r.name}</b><small>${r.sub}</small></span><span class="rec-time">${fmtTime(clockOf(r.at))}</span></li>`).join('')}</ul>
-        <p class="note">오른쪽 시간은 앱에서 누른 시간이에요.</p>`
+        <p class="note">오른쪽 시간은 앱에서 누른 시간이에요.${urine.length ? ' 소변은 입력한 시간이에요.' : ''}</p>
+        ${urine.length ? `<button class="btn small" data-act="urine-list" data-day="${day}">소변 기록 고치기</button>` : ''}`
           : '<p class="note">아직 기록이 없어요.</p>'}
         ${open.length ? `<h3>${isToday ? '아직 체크 안 한 일정' : '체크 안 한 일정'}</h3>
         <ul class="set-list">${open.map((it) => `<li><span class="set-dot c-${KIND[it.kind].color}"></span><span class="set-name"><b>${itemTitle(it)}</b><small>${planned(it)}</small></span></li>`).join('')}</ul>` : ''}
@@ -1048,7 +1176,7 @@ function openSettings() {
     </li>`).join('');
   openOverlay('settings', `
     <div class="sheet">
-      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">✕</button><h2>설정</h2><span class="icon-btn ghost"></span></header>
+      <header class="ov-head"><button class="icon-btn" data-act="close" aria-label="닫기">${ic('x')}</button><h2>설정</h2><span class="icon-btn ghost"></span></header>
       <div class="ov-body">
         <h3>${canBuzz ? '소리와 진동' : '소리'}</h3>
         <ul class="set-list">
@@ -1195,7 +1323,7 @@ const actions = {
     const paused = !run.player.paused;
     if (paused) { run.player.pause(); stopSpeak(); } else run.player.resume();
     $('#player').classList.toggle('paused', paused);
-    el.textContent = paused ? `▶ 계속하기` : `⏸ 잠깐 멈춤`;
+    el.innerHTML = paused ? `${ic('play')} 계속하기` : `${ic('pause')} 잠깐 멈춤`;
   },
   finish() {
     if (!run) return;
@@ -1214,7 +1342,7 @@ const actions = {
       store.set('sound', true);
       store.set('voice', true);
     }
-    el.textContent = run.muted ? '🔇' : '🔊';
+    el.innerHTML = ic(run.muted ? 'mute' : 'sound');
   },
   'water-start'() {
     if (Date.now() - pouredAt < TAP_GAP) return; // this button appears where 다 마셨어요 was: a double tap must not open a bottle
@@ -1231,6 +1359,7 @@ const actions = {
     const [min, max] = amountRange();
     const step = Number(el.dataset.v);
     const cur = amountNow() || 0;
+    if (!cur && step < 0) return; // nothing entered yet: nothing to take away
     // to the next round ten, so 165 goes to 170 and 160
     const next = step > 0 ? Math.floor(cur / 10) * 10 + 10 : Math.ceil(cur / 10) * 10 - 10;
     setAmount(Math.min(max, Math.max(min, next)));
@@ -1238,8 +1367,9 @@ const actions = {
   'amt-set': (el) => setAmount(Number(el.dataset.v)),
   'amt-ok'() {
     if (amountProblem()) return;
+    const mode = amountMode();
+    if (mode === 'urine') { submitUrine(); return; }
     const ml = amountNow();
-    const mode = $('#amount').dataset.mode;
     if (mode === 'size') store.set('bottle', ml);
     closeOverlay();
     if (mode === 'some') addWater(ml);
@@ -1257,6 +1387,19 @@ const actions = {
     }
     pouredAt = 0;
     renderView();
+  },
+  'urine-add': () => openUrine(),
+  'urine-list': (el) => openUrineList(el.dataset.day),
+  'urine-edit'(el) {
+    const entry = urineOf(el.dataset.day).find((u) => u.id === Number(el.dataset.id));
+    if (entry) openUrine(entry, el.dataset.day);
+  },
+  'urine-close': () => closeUrine(),
+  'urine-del'(el) {
+    if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = '한 번 더 누르면 지워져요'; return; }
+    if (!dropUrine(urineEdit.id, urineEdit.day)) { toast('지우지 못했어요. 다시 눌러 주세요'); return; }
+    toast('기록을 지웠어요');
+    closeUrine();
   },
   switch(el) {
     const key = el.dataset.key;
@@ -1336,6 +1479,10 @@ window.visualViewport?.addEventListener('resize', () => {
 });
 
 document.addEventListener('input', (e) => {
+  if (e.target.closest('.pick')) {
+    e.target.parentElement.querySelector('span').textContent = pickText[e.target.type](e.target.value);
+    checkAmount();
+  }
   if (e.target.id !== 'amount') return;
   e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
   checkAmount();
@@ -1386,13 +1533,13 @@ setInterval(() => {
     waterWarned = true;
     if (S.sound) sfx.alert();
     if (S.buzz) buzz('alert');
-    toast(WATER_SAY.soon);
+    toast(WATER_SAY.soon, 'drop');
   }
   if (left != null && left <= 0 && !waterAlerted) {
     waterAlerted = waterWarned = true;
     if (S.sound) sfx.alert();
     if (S.buzz) buzz('alert');
-    toast(WATER_SAY.end);
+    toast(WATER_SAY.end, 'drop');
     if (!S.overlay && (S.tab === 'today' || S.tab === 'care')) renderView();
   }
 }, 1000);
@@ -1408,7 +1555,7 @@ setInterval(() => {
       reminded.add(key);
       if (S.sound) sfx.alert();
       if (S.buzz) buzz('alert');
-      toast(`⏰ ${fmtTime(it.t)} · ${itemTitle(it)}`);
+      toast(`${fmtTime(it.t)} · ${itemTitle(it)}`, 'clock');
     }
   }
   if (!S.overlay) {

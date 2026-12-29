@@ -60,6 +60,7 @@ Two rows have no printed clock time, so the app does not invent one:
 | The inspirometer is something you breathe **in** from, to lift the **ball** ("부는 것이 아니라… 공을 올리는 것") | Seoul National University Hospital surgery guides: [식도 수술 환자의 수술 안내문](https://www.snuh.org/board/B016/view.do?bbs_no=3587&searchKey=all&searchWord=&pageIndex=1), [폐 수술 환자의 수술 안내문](https://cancer.snuh.org/board/B016/view.do?bbs_no=3604&searchKey=&searchWord=&pageIndex=1), [비디오 흉강경수술 안내문](https://cancer.snuh.org/board/B016/view.do?bbs_no=3586&searchKey=&searchWord=&pageIndex=1) | Same hospital; confirms the device has a ball and is used by inhaling |
 | 오늘 / 생활: "하루 목표 1.5~2L", counted in bottles of 330ml until another size is entered (`WATER_GOAL`, `BOTTLE_ML` in `js/app.js`) | **Told to us by the user (2026-12-28)** for this patient; not on any of the five sheets. Compared with [Cleveland Clinic](https://health.clevelandclinic.org/kidney-transplant-recovery) (typically 2 litres a day) and [Imperial College Healthcare NHS](https://imperial.nhs.uk/our-services/kidney-and-transplant/kidney-and-pancreas-transplantation/kidney-transplantation/living-with-a-transplant) (at least 3 litres early on, later 2, then 1.5), both read only as search summaries. They differ by hospital and by time since surgery, so neither replaces the ward's own number — see Open question 10 | The user asked for a daily water total. Sheet 1 says "300cc 생수" for the bottle in hospital; the patient's bottle is 330ml, so the app starts at 330 |
 | "마신 양 입력" and "용량 바꾸기": the amount drunk, and the size of the bottle, are entered by the patient (`openAmount`) | Entered, not sourced. The quick picks are a quarter, half and three quarters of the bottle; the size picks (200, 300, 330, 500) and limits (`BOTTLE_RANGE`) are interface only | Asked for by the user (2026-12-28), so any bottle can be counted |
+| 오늘 / 기록: "오늘 소변량", the time and ml of each entry and the day's total (`urineCard`, `openUrine` in `js/app.js`) | Entered by the patient, not sourced; the handouts say nothing about urine. The quick picks (100, 200, 300, 400) and the limit (`URINE_RANGE`) are interface only | Asked for by the user (2026-12-29). The app only keeps the numbers: it sets no goal, does not judge an amount, and does not compare it with the water drunk (soup, milk and drips may not be in the water count) — see Open question 13 |
 | "목표를 다 채웠어요. 더 마셔도 되는지는 간호사에게 물어봐요" (from 2 L) | Deferring to the care team; no source sets what to do above 2 L | The app does not call 2 L a limit, and does not urge the patient past it |
 | "어지러우면 멈추고 쉬어요" on the exercise tab | [Kaiser Permanente — Using a manual incentive spirometer](https://healthy.kaiserpermanente.org/health-wellness/health-encyclopedia/he.abj5949): "If you feel dizzy or like you're going to pass out, stop the exercise and rest." | General safety line; the handouts do not cover it |
 
@@ -166,6 +167,7 @@ above sets them. The app says so on the exercise start screens.
 | First notification when 시간 알림 is switched on ("알림이 켜졌어요. 일정 시간에 알려 드릴게요.") and the settings notes about push | `HELLO`, `pushSection` in `js/app.js` | Interface only |
 | The question shown once when the installed app is opened ("시간에 맞춰 알려 드릴까요?") | `askPush` in `js/app.js` | Interface only. Shown only from the Home Screen, only while the phone has not been asked, and not again after either answer |
 | Drawing of the inspirometer with three balls | `spiroStage` in `js/art.js` | SNUH confirms "ball"; the number of balls is not confirmed |
+| Small icons beside the rules and foods | `js/icons.js` | Decoration only (2026-12-29: redrawn in one style in place of emoji, same subjects); the words beside them carry the instruction |
 | Drawings of pills and bottles | `medArt` in `js/art.js` | Only a fallback for a medicine with no photo; labelled in the app as not the real appearance |
 
 ## 4. Open questions (ask the ward; do not guess)
@@ -203,3 +205,6 @@ above sets them. The app says so on the exercise start screens.
     오늘 tab; the exercise is still on the 운동 tab.
 12. **Spreading the water.** Should the patient drink evenly through the day, or stop at some
     hour in the evening? The app gives no reminder to drink until the ward says.
+13. **Urine.** From what hour to what hour does the ward count a day's urine, and what amount
+    (too little or too much) should be reported straight away? The app counts from midnight to
+    midnight and gives no judgement until the ward says.

@@ -44,7 +44,10 @@ ul, ol { list-style: none; }
 button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; padding: 0; text-align: inherit; }
 svg { display: block; width: 100%; height: auto; overflow: visible; }
-.emoji { font-size: 1.5em; line-height: 1; }
+.ic { /* js/icons.js */
+  display: inline-block; flex: none; width: 1.25em; height: 1.25em; vertical-align: -0.27em;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
 
 #app { max-width: 480px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; }
 
@@ -116,8 +119,8 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .rules { display: flex; flex-direction: column; gap: 12px; }
 .rules li { display: flex; gap: 12px; align-items: center; font-weight: 600; }
 .rules .emoji {
-  flex: none; width: 46px; height: 46px; border-radius: 16px; background: var(--c-soft, #fff1e0);
-  display: grid; place-items: center; font-size: 24px;
+  flex: none; width: 46px; height: 46px; border-radius: 16px; background: var(--c-soft, #fff1e0); color: var(--c-deep, #b4662a);
+  display: grid; place-items: center; font-size: 22px;
 }
 
 /* ── today ── */
@@ -137,7 +140,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .focus .btn { flex: none; min-height: 46px; } /* the same size and padding as 시작 on the 운동 tab */
 .focus .pic {
   width: 64px; height: 64px; flex: none; border-radius: 20px; background: #fff;
-  display: grid; place-items: center; padding: 7px; font-size: 26px; position: relative; overflow: hidden;
+  display: grid; place-items: center; padding: 7px; font-size: 32px; color: var(--c-deep); position: relative; overflow: hidden;
 }
 .focus .pic.plain { background: none; padding: 0; }
 .focus h2 { font-size: 19px; font-weight: 800; line-height: 1.25; }
@@ -169,7 +172,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .tl-time small { display: block; font-size: 12px; color: var(--muted); font-weight: 700; }
 .tl-pic {
   width: 50px; height: 50px; flex: none; border-radius: 16px; background: var(--c-soft);
-  display: grid; place-items: center; padding: 7px; font-size: 17px; position: relative; overflow: hidden;
+  display: grid; place-items: center; padding: 7px; font-size: 25px; color: var(--c-deep); position: relative; overflow: hidden;
 }
 .thumbs { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 2px; background: #fff; }
 .thumbs img { flex: 1; min-height: 0; width: 100%; object-fit: cover; display: block; }
@@ -178,8 +181,9 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .tl-text small { display: block; font-size: 14px; color: var(--muted); }
 .tl-check {
   width: 40px; height: 40px; flex: none; border-radius: 50%; border: 3px solid #e6d9cd;
-  display: grid; place-items: center; font-weight: 900; font-size: 19px; color: transparent;
+  display: grid; place-items: center; font-size: 20px; color: transparent;
 }
+.tl-check .ic { stroke-width: 3; }
 /* a checked row keeps its size and look: only the check mark and a line through the name.
    (The class is "checked", not "done" — ".done" is the exercise finish screen.) */
 .tl.checked .tl-check { background: #5ccba5; border-color: #5ccba5; color: #fff; }
@@ -246,20 +250,21 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
   background: var(--card); border-radius: 22px; padding: 14px 10px; box-shadow: var(--shadow);
   display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-weight: 700; font-size: 15.5px; line-height: 1.3;
 }
-.tile-emoji { position: relative; width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; font-size: 38px; }
+.tile-emoji { position: relative; width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; }
+.tile-emoji i .ic { stroke-width: 3.4; }
 .tile-emoji i {
   position: absolute; right: -4px; bottom: -4px; width: 28px; height: 28px; border-radius: 50%;
-  display: grid; place-items: center; font-style: normal; font-size: 15px; font-weight: 900; color: #fff; border: 3px solid #fff;
+  display: grid; place-items: center; font-size: 14px; color: #fff; border: 3px solid #fff;
 }
-.tile.no .tile-emoji { background: #ffe4e1; }
+.tile.no .tile-emoji { background: #ffe4e1; color: #b8403d; }
 .tile.no .tile-emoji i { background: var(--no); }
-.tile.ok .tile-emoji { background: #ddf6ec; }
+.tile.ok .tile-emoji { background: #ddf6ec; color: #1f8a66; }
 .tile.ok .tile-emoji i { background: var(--ok); }
 
 /* ── daily care ── */
 .care { background: var(--card); border-radius: 26px; padding: 16px 18px; box-shadow: var(--shadow); }
 .care-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.care-emoji { width: 54px; height: 54px; border-radius: 18px; background: var(--c-soft); display: grid; place-items: center; font-size: 29px; flex: none; }
+.care-emoji { width: 54px; height: 54px; border-radius: 18px; background: var(--c-soft); color: var(--c-deep); display: grid; place-items: center; font-size: 26px; flex: none; }
 .care h2 { font-size: 20px; font-weight: 800; }
 .care ul { display: flex; flex-direction: column; gap: 6px; }
 .care li { position: relative; padding-left: 18px; font-weight: 600; }
@@ -425,7 +430,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 /* ── done screen ── */
 .done { align-items: center; justify-content: center; text-align: center; padding: 24px; gap: 12px; background: linear-gradient(var(--c-soft), var(--bg) 75%); }
 .done-art { position: relative; width: 180px; animation: bob 1.6s ease-in-out infinite; }
-.spark { position: absolute; font-size: 30px; animation: spark 1.4s ease-in-out infinite; }
+.spark { position: absolute; color: #f0a800; font-size: 30px; animation: spark 1.4s ease-in-out infinite; }
 .spark.s1 { left: -26px; top: 8px; }
 .spark.s2 { right: -30px; top: 40px; animation-delay: 0.4s; }
 .spark.s3 { left: -8px; bottom: 16px; animation-delay: 0.8s; font-size: 22px; }
@@ -440,7 +445,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .day-nav { display: flex; align-items: center; justify-content: space-between; text-align: center; }
 .day-nav b { display: block; font-size: 20px; font-weight: 800; }
 .day-nav small { display: block; min-height: 21px; font-size: 14.5px; color: var(--muted); }
-.day-nav .icon-btn { font-size: 17px; color: var(--ink); text-align: center; }
+.day-nav .icon-btn { font-size: 21px; color: var(--ink); text-align: center; }
 .day-nav .icon-btn:disabled { opacity: 0.3; cursor: default; }
 .rec-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rec-tiles li { background: var(--c-soft); color: var(--c-deep); border-radius: 20px; padding: 12px 16px; }
@@ -505,3 +510,18 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
   .p-num { font-size: 48px; }
   .p-text h2 { font-size: 22px; }
 }
+
+/* urine log */
+.urine { background: var(--card); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+.urine h2 { font-size: 19px; font-weight: 800; }
+.urine-row-top { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.urine-row-top .btn { flex: none; min-height: 46px; } /* the same size as the button of 지금 할 일 */
+.urine-when { display: flex; gap: 8px; }
+.pick { position: relative; flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 6px; border: 2px solid var(--c-soft); border-radius: 16px; padding: 4px 12px; font-size: 18px; font-weight: 800; color: var(--c-deep); white-space: nowrap; }
+.pick span { flex: 1; text-align: center; }
+.pick:focus-within { border-color: var(--c); }
+.pick input, .pick input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.pick input { opacity: 0; }
+.urine-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; }
+.rec-tiles li:first-child { grid-column: 1 / -1; } /* five tiles: the first takes a whole row */
+@media (max-width: 350px) { .pick { font-size: 16px; padding: 4px 8px; gap: 2px; } }

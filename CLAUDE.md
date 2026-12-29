@@ -52,7 +52,9 @@ matters more than features.
 ## Design
 
 - Simple, modern and cute; the mascot 새콩이 (a kidney bean with a sprout) leads.
-  All artwork is original SVG in `js/art.js`. Do not copy characters from other apps.
+  All artwork is original SVG in `js/art.js`, and every small icon is one set in `js/icons.js`:
+  use `ic('name')`, not an emoji or a text symbol, on screen. Only the ⚙️ button and the tab bar
+  keep emoji. Do not copy characters from other apps.
 - Super easy to use: large text (17px base), tap targets of at least 44px, one main action per
   screen, no accounts, no typing.
 - Medicine photos come only from the user, as files in `images/meds/` (`img`, `thumb` and
@@ -80,6 +82,7 @@ to any screen text. Its keys live only in Vercel's environment variables and `.e
 | `js/app.js` | Schedule, medicines, exercises, all screen wording, screens, actions |
 | `js/say.js` | Every spoken sentence |
 | `js/art.js` | Mascot and every picture, as inline SVG strings |
+| `js/icons.js` | The small icons, one style, as inline SVG strings |
 | `js/water.js` | The pouring animation of the water card |
 | `js/player.js` | Beeps (Web Audio), vibration, playback of the recorded voice, the step timer |
 | `js/push.js` | Push plumbing on the phone: permission, the push address, telling the server |
